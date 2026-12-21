@@ -104,7 +104,7 @@ class Result(BaseModel):
     @field_validator("percentage", mode="before")
     @classmethod
     def coerce_percentage(cls, v):
-        if not v:
+        if v is None:
             return None
         s = str(v).strip()
         if "/" in s:
@@ -618,7 +618,7 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
 
     academic_subjs = [
         s for s in marksheet.subjects
-        if s.total is not None and s.total > 0
+        if s.total is not None
         and "INTERNAL ASSESSMENT" not in s.name.upper()
         and "SUPW" not in s.name.upper()
     ]
@@ -660,7 +660,7 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
         "%" in marksheet.result.percentage
     )
     if not has_valid_pct:
-        if marksheet.result.maximum_marks and marksheet.result.total_obtained:
+        if marksheet.result.maximum_marks and marksheet.result.total_obtained is not None:
             pct = round((marksheet.result.total_obtained / marksheet.result.maximum_marks) * 100, 2)
             marksheet.result.percentage = f"{pct}%"
 
