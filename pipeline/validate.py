@@ -636,21 +636,10 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     if curr_total is not None and curr_total - sum_obtained in (5, 10, 20):
         warnings.append("Grand total differs from the row sum. Review the printed scores.")
 
-    # 2. Total obtained reconciliation
-    if curr_total is None or curr_total > sum_max or (curr_total < sum_obtained * 0.4 and len(academic_subjs) >= 3):
+    # Missing rows do not invalidate printed results.
+    if curr_total is None:
         marksheet.result.total_obtained = sum_obtained
-        warnings.append(
-            f"Auto-reconciled grand total obtained to {sum_obtained} from {len(academic_subjs)} academic subjects"
-        )
-    elif curr_total is not None and abs(curr_total - sum_obtained) <= 5 and sum_obtained > 0:
-        if curr_total != sum_obtained:
-            warnings.append(
-                f"Corrected result grand total from {curr_total} to verified subject sum {sum_obtained}"
-            )
-            marksheet.result.total_obtained = sum_obtained
-
-    # 2. Maximum marks reconciliation (cap inflated maximum_marks from co-scholastic rows)
-    if marksheet.result.maximum_marks is None or marksheet.result.maximum_marks > sum_max or marksheet.result.maximum_marks < (marksheet.result.total_obtained or 0):
+    if marksheet.result.maximum_marks is None:
         marksheet.result.maximum_marks = sum_max
 
     # 3. Percentage reconciliation — only compute if not already provided or clearly broken
