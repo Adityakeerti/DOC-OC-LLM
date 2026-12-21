@@ -1,10 +1,14 @@
 """Index local scans and existing labels without generating or replacing annotations."""
 import argparse
+import sys
 from collections import Counter
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from dataset.groups import group_records, gold_path
 
 
 TEST = {"10_1", "10_2", "10_3", "12_1", "12_3", "12_4"}
@@ -50,6 +54,10 @@ def build(directory):
         })
     if not records or old.keys() - {r["filename"] for r in records}:
         raise ValueError("No images or previously indexed images missing. Existing manifest preserved.")
+    records = group_records(directory, records)
+    stems = Counter(Path(r["filename"]).stem for r in records)
+    for r in records:
+        r["has_ground_truth"] = gold_path(directory / "ground_truth", r["filename"], stems).is_file()
     payload = {"dataset_name": "DOC-OC Marksheet Benchmark & Training Dataset", "version": "6.0",
                "total_images": len(records), "split_counts": dict(Counter(r["split"] for r in records)),
                "records": records}

@@ -6,6 +6,7 @@ conversational JSONL format for LoRA/QLoRA supervised fine-tuning (SFT).
 """
 
 import argparse
+from collections import Counter
 import json
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -14,6 +15,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dataset.migrate_labels import read_gold
+from dataset.groups import group_records, gold_path
 
 def build_conversation_entry(entry_id: str, image_rel_path: str, target_json: dict) -> dict:
     """Format single sample into multimodal conversation structure."""
@@ -57,14 +59,18 @@ def build_splits(dataset, labels=None):
     files = {"train": "train.jsonl", "validation": "val.jsonl", "test": "test.jsonl"}
     splits = {file: [] for file in files.values()}
     splits["needs_review.jsonl"] = []
-    for rec in records:
+    stems = Counter(Path(r["filename"]).stem for r in records)
+    for rec in group_records(dataset, records, labels):
         filename = rec["filename"]
         image = dataset / filename
         if not image.is_file():
             raise FileNotFoundError("Missing image. No split published.")
-        label = labels / (filename + ".json")
-        if not label.exists():
-            label = labels / (image.stem + ".json")
+        if rec.get("duplicate_of"):
+            splits["needs_review.jsonl"].append({
+                "image": str(image), "source": "duplicate", "duplicate_of": rec["duplicate_of"],
+            })
+            continue
+        label = gold_path(labels, filename, stems)
         if not label.is_file():
             if rec.get("has_ground_truth"):
                 raise FileNotFoundError("Missing expected annotation. No split published.")

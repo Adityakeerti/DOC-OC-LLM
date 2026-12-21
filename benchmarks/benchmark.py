@@ -11,6 +11,7 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline import prepare, extract, validate
 from dataset.migrate_labels import read_gold
+from dataset.groups import group_records, gold_path
 
 SUFFIXES = {".jpg", ".jpeg", ".png", ".pdf"}
 FIELDS = {
@@ -98,11 +99,14 @@ class Scores:
         }
 
 
-def cases(dataset, split=None):
+def cases(dataset, split=None, labels=None):
     manifest = dataset / "manifest.json"
     if manifest.is_file():
         records = json.loads(manifest.read_text(encoding="utf-8"))["records"]
-        return [dataset / r["filename"] for r in records if not split or r["split"] == split]
+        if split:
+            records = [r for r in group_records(dataset, records, labels)
+                       if r["split"] == split and not r.get("duplicate_of")]
+        return [dataset / r["filename"] for r in records]
     if split:
         raise ValueError("Split selection requires a manifest")
     return sorted(p for p in dataset.iterdir() if p.suffix.lower() in SUFFIXES)
@@ -129,9 +133,7 @@ def evaluate(paths, label_dir, replay=None):
     for number, path in enumerate(paths, 1):
         item = {"case": number, "warnings": 0}
         details.append(item)
-        label = label_dir / (path.name + ".json")
-        if not label.exists() and stems[path.stem] == 1:
-            label = label_dir / (path.stem + ".json")
+        label = gold_path(label_dir, path.name, stems)
         gold = read_gold(label) if label.exists() else None
         item["labeled"] = gold is not None
         raw = final = None
@@ -172,7 +174,7 @@ def main(legacy=False):
     args = parser.parse_args()
     if not args.dataset.is_dir():
         parser.error("Provide a local dataset directory")
-    paths = cases(args.dataset, args.split)
+    paths = cases(args.dataset, args.split, args.labels)
     if not paths:
         parser.error("No documents to evaluate")
     out = args.output or Path("results") / f"benchmark-{uuid4().hex}.json"
