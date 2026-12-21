@@ -17,11 +17,13 @@ from uuid import uuid4
 from pathlib import Path
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from pipeline import prepare, extract, validate
+from pipeline import Marksheet, prepare, extract, validate
 
 # Keep explicitly submitted batches outside both the checkout and the web roots.
 SUBMISSION_DIR = Path(os.getenv("DOC_OC_SUBMISSIONS", Path.home() / ".local/share/doc-oc/submissions"))
@@ -138,16 +140,39 @@ async def process_marksheet(file: UploadFile = File(...)):
         os.unlink(tmp.name)
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    # FastAPI's default validation errors can echo names or entire submitted records.
+    return JSONResponse(status_code=422, content={"detail": "Invalid request. Check required fields and types."})
+
+
+class Submission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    marksheets: list[dict] = Field(min_length=1, max_length=100)
+
+    @field_validator("marksheets")
+    @classmethod
+    def check_records(cls, records):
+        for record in records:
+            # Validate the nested contract but preserve all submitted data verbatim.
+            sheet = Marksheet.model_validate(record)
+            if not (sheet.student_info.name or sheet.student_info.roll_no) or not sheet.subjects:
+                raise ValueError("Each marksheet requires student identification and subject rows.")
+            if not all(subject.name.strip() for subject in sheet.subjects):
+                raise ValueError("A subject name is required.")
+        json.dumps(records, allow_nan=False)
+        return records
+
+
 @app.post("/submit")
-async def submit_marksheets(payload: dict):
-    """Save submitted student marksheet batch."""
-    marksheets = payload.get("marksheets", [])
-    run_no = uuid4().hex
+def submit_marksheets(payload: Submission):
+    """Persist a reviewed batch atomically. Return a receipt only after the write succeeds."""
+    run_id = uuid4().hex
     try:
-        store_batch(run_no, payload)
+        store_batch(run_id, payload.model_dump())
     except (OSError, ValueError):
         raise HTTPException(status_code=503, detail="Could not save the batch.") from None
-    return {"status": "success", "count": len(marksheets), "run": run_no}
+    return {"status": "success", "count": len(payload.marksheets), "run": run_id}
 
 
 @app.get("/samples")
