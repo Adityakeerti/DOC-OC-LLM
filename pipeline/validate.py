@@ -633,20 +633,9 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     else:
         sum_max = sum(s.max_marks or 100.0 for s in academic_subjs)
 
-    # 1. Subject reconciliation against printed grand total if a single subject slipped
     curr_total = marksheet.result.total_obtained
-    if curr_total is not None and (curr_total - sum_obtained) in [5.0, 10.0, 20.0]:
-        diff = curr_total - sum_obtained
-        for s in academic_subjs:
-            if s.practical is not None and s.theory is not None and (s.theory == s.practical or (s.total and s.total in [50.0, 60.0, 70.0])):
-                s.theory += diff
-                s.total = s.theory + s.practical
-                sum_obtained += diff
-                warnings.append(
-                    f"{s.name}: Reconciled Theory by +{diff} to {s.theory} (Total {s.total}) "
-                    f"to match printed grand total {curr_total}"
-                )
-                break
+    if curr_total is not None and curr_total - sum_obtained in (5, 10, 20):
+        warnings.append("Grand total differs from the row sum. Review the printed scores.")
 
     # 2. Total obtained reconciliation
     if curr_total is None or curr_total > sum_max or (curr_total < sum_obtained * 0.4 and len(academic_subjs) >= 3):
