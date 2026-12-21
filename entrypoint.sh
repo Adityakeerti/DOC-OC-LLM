@@ -2,6 +2,17 @@
 set -e
 
 PORT="${PORT:-7860}"
+export VLM_BACKEND=http
+
+launch_api() {
+    exec python -m uvicorn api.app:app --host 0.0.0.0 --port "$PORT"
+}
+
+# A configured HTTP backend owns its own model startup and readiness.
+if [[ -n "${VLM_API_URL:-}" ]]; then
+    launch_api
+fi
+
 VLM_PORT=8080
 MODEL_DIR="/app/models"
 MODEL_PATH="$MODEL_DIR/gemma-4-E2B_q4_0-it.gguf"
@@ -65,4 +76,4 @@ echo "✅ VLM Server ready on port $VLM_PORT!"
 # 4. Start FastAPI server on public port (7860 on Hugging Face, or $PORT)
 echo "🌐 Starting DOC-OC v2 Web Application on port $PORT..."
 export VLM_API_URL="http://127.0.0.1:$VLM_PORT/v1/chat/completions"
-exec python app.py
+launch_api
