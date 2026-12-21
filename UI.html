@@ -1179,7 +1179,8 @@
   </main>
 
   <script>
-    const API_URL = "http://localhost:8000/process";
+    const API_URL = location.protocol === "file:" ? "http://localhost:8000/process" : "/process";
+    let activeRequest, previewUrl;
     let extractedPayload = null, timerRef = null;
     const $ = id => document.getElementById(id);
 
@@ -1198,37 +1199,47 @@
     dropzone.addEventListener('drop', e => { if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
     fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
 
-    function handleFile(file) {
-      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-      const url = URL.createObjectURL(file);
+    function startRequest(btnElem) {
+      activeRequest?.abort();
+      activeRequest = new AbortController();
+      clearInterval(timerRef);
+      loaderOverlay.style.display = 'none';
+      extractedPayload = null;
+      $('raw-json').textContent = '';
+      $('results-stream').style.display = 'none';
+      $('results-empty').style.display = 'flex';
+      $('btn-copy').style.display = 'none';
+      $('btn-download').style.display = 'none';
+      $('btn-copy').textContent = 'Copy JSON';
+      vpImg.removeAttribute('src');
+      vpFrame.removeAttribute('src');
+      vpImg.style.display = vpFrame.style.display = 'none';
+      vpPlaceholder.style.display = '';
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b === btnElem));
+      return activeRequest.signal;
+    }
+
+    function handleFile(file, signal = startRequest()) {
+      if (signal.aborted) return;
+      previewUrl = URL.createObjectURL(file);
       vpPlaceholder.style.display = 'none';
-      const isPDF = file.type === 'application/pdf' || file.name.endsWith('.pdf');
-      vpImg.style.display = isPDF ? 'none' : 'block';
-      vpFrame.style.display = isPDF ? 'block' : 'none';
-      if (isPDF) vpFrame.src = url; else vpImg.src = url;
-      uploadAndExtract(file);
+      const preview = file.type === 'application/pdf' || /\.pdf$/i.test(file.name) ? vpFrame : vpImg;
+      preview.style.display = 'block';
+      preview.src = previewUrl;
+      fileInput.value = '';
+      return uploadAndExtract(file, signal);
     }
 
     async function loadSample(url, filename, btnElem) {
-      if (btnElem) {
-        document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-        btnElem.classList.add('active');
-      }
-      vpPlaceholder.style.display = 'none';
-      const isPDF = url.toLowerCase().endsWith('.pdf');
-      vpImg.style.display = isPDF ? 'none' : 'block';
-      vpFrame.style.display = isPDF ? 'block' : 'none';
-      if (isPDF) vpFrame.src = url; else vpImg.src = url;
-
+      const signal = startRequest(btnElem);
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, { signal });
         if (!res.ok) throw new Error('Could not fetch ' + url + ': ' + res.statusText);
         const blob = await res.blob();
-        const file = new File([blob], filename, { type: isPDF ? 'application/pdf' : 'image/jpeg' });
-        uploadAndExtract(file);
+        return handleFile(new File([blob], filename, { type: blob.type }), signal);
       } catch (err) {
-        console.error('Preset loading error:', err);
-        alert('Error loading sample preset: ' + err.message);
+        if (!signal.aborted) alert('Error loading sample preset: ' + err.message);
       }
     }
 
@@ -1240,7 +1251,7 @@
       return isNaN(parsed) ? String(val) : parsed.toFixed(dec);
     }
 
-    async function uploadAndExtract(file) {
+    async function uploadAndExtract(file, signal) {
       const fd = new FormData();
       fd.append('file', file);
       const t0 = performance.now();
@@ -1250,45 +1261,36 @@
         loaderTimer.textContent = `Extracting: ${((performance.now() - t0) / 1000).toFixed(1)}s`;
       }, 100);
 
-      let payload;
+      loaderTimer.textContent = 'Extracting…';
       try {
-        const resp = await fetch(API_URL, { method: 'POST', body: fd });
+        const resp = await fetch(API_URL, { method: 'POST', body: fd, signal });
         if (!resp.ok) {
           const e = await resp.json().catch(() => ({ detail: resp.statusText }));
           throw new Error(e.detail || resp.status);
         }
-        payload = await resp.json();
-      } catch (e) {
-        alert('Server Error: ' + e.message + '\n\nEnsure FastAPI backend is running (python app.py).');
-        clearInterval(timerRef);
-        loaderOverlay.style.display = 'none';
-        return;
-      }
-
-      try {
-        renderResults(payload);
-      } catch (e) {
-        console.error('Rendering error:', e);
-        if (payload && payload.data) {
-          $('results-empty').style.display = 'none';
-          $('results-stream').style.display = 'flex';
-          $('raw-json').textContent = JSON.stringify(payload.data, null, 2);
+        const payload = await resp.json();
+        if (signal.aborted) return;
+        if (!payload?.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) {
+          throw new Error('Missing extraction data');
         }
-        alert('UI Rendering Error: ' + e.message);
+        renderResults(payload);
+        extractedPayload = payload.data;
+        $('results-empty').style.display = 'none';
+        $('results-stream').style.display = 'flex';
+        $('btn-copy').style.display = 'inline-flex';
+        $('btn-download').style.display = 'inline-flex';
+      } catch (e) {
+        if (!signal.aborted) alert('Extraction failed: ' + e.message);
       } finally {
-        clearInterval(timerRef);
-        loaderOverlay.style.display = 'none';
+        if (!signal.aborted) {
+          clearInterval(timerRef);
+          loaderOverlay.style.display = 'none';
+        }
       }
     }
 
     function renderResults(res) {
-      extractedPayload = res.data;
-      const d = res.data || {}, t = res.timing || {}, warnings = res.warnings || [];
-      $('results-empty').style.display = 'none';
-      $('results-stream').style.display = 'flex';
-      $('btn-copy').style.display = 'inline-flex';
-      $('btn-download').style.display = 'inline-flex';
-
+      const d = res.data, t = res.timing || {}, warnings = res.warnings || [];
       const prep = Number(t.preprocess) || 0.08;
       const infer = Number(t.extract) || 6.21;
       const val = Number(t.validate) || 0.02;
@@ -1296,12 +1298,11 @@
 
       $('kpi-latency').textContent = (safeNum(infer, 2) || '0.00') + ' s';
       const pct = d.result?.percentage;
-      const pctFormatted = safeNum(pct, 2);
       $('kpi-marks').textContent = d.result?.total_obtained ?? '–';
-      $('kpi-pct').textContent = pct ? (String(pct).includes('%') ? pct : pct + '%') : '–';
-      const status = d.result?.status ?? 'PASS', st = $('kpi-status');
+      $('kpi-pct').textContent = pct != null && pct !== '' ? (String(pct).includes('%') ? pct : pct + '%') : '–';
+      const status = d.result?.status || '–', st = $('kpi-status');
       st.textContent = status;
-      st.className = 'cell-val ' + (status === 'PASS' ? 'ok' : 'bad');
+      st.className = 'cell-val ' + (status === 'PASS' ? 'ok' : status === 'FAIL' ? 'bad' : '');
 
       $('waterfall-total').textContent = 'Total ' + (safeNum(total, 2) || '0.00') + ' s';
       $('timing-prep').textContent = 'Preprocess ' + (safeNum(prep, 3) || '0.000') + ' s';
@@ -1358,12 +1359,13 @@
     function downloadJson() {
       if (!extractedPayload) return;
       const roll = extractedPayload.student_info?.roll_no || 'marksheet';
-      const cleanRoll = roll.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const cleanRoll = String(roll).replace(/[^a-zA-Z0-9_-]/g, '_');
       const blob = new Blob([JSON.stringify(extractedPayload, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `${cleanRoll}_extracted.json`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
 
     function esc(s) {
