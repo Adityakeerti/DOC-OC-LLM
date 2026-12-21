@@ -283,7 +283,6 @@ def extract_inprocess(image: Image.Image) -> dict:
         generated_ids = _INPROCESS_MODEL.generate(
             **inputs,
             max_new_tokens=2048,
-            temperature=0.05,
             do_sample=False,
         )
 
@@ -345,7 +344,8 @@ def extract(image: Image.Image) -> dict:
                 "schema": MARKSHEET_SCHEMA,
             },
         },
-        "temperature": 0.05,
+        "temperature": 0,
+        "seed": 42,
         "max_tokens": 4096,
     }
 
