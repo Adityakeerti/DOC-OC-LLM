@@ -83,6 +83,15 @@ function formatTotal(obtained?: number | string | null, maximum?: number | strin
   return `${obtained ?? '–'} / ${maximum}`
 }
 
+function PdfPreview({ url, expanded = false }: { url: string; expanded?: boolean }) {
+  return (
+    <object data={url} type="application/pdf" aria-label="Original PDF"
+      style={{ width: '100%', height: expanded ? '78vh' : '480px' }}>
+      <a href={url} download="original.pdf">Download the PDF to review your document</a>
+    </object>
+  )
+}
+
 export default function Workspace({
   uploadCount,
   file,
@@ -114,6 +123,7 @@ export default function Workspace({
   const [showOverlay, setShowOverlay] = useState<boolean>(true)
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false)
 
+  const pdfUrl = isPdf && !result?.image_preview ? previewUrl : null
   const [copyFailed, setCopyFailed] = useState(false)
   const warnings = [...(result?.warnings ?? [])]
   if (marksEdited) {
@@ -278,7 +288,7 @@ export default function Workspace({
               <PipelineStepList steps={pipelineSteps} />
 
               {/* Right: Animated Spatial VLM Document Mock */}
-              <LoadingDocMock steps={pipelineSteps} previewUrl={previewUrl} />
+              <LoadingDocMock steps={pipelineSteps} previewUrl={isPdf ? null : previewUrl} />
             </div>
           )}
 
@@ -457,7 +467,13 @@ export default function Workspace({
                   </div>
 
                   {/* Toolbar for Zoom & Overlay Controls */}
-                  {viewMode === 'document' && (
+                  {viewMode === 'document' && pdfUrl && (
+                    <div className="doc-toolbar">
+                      <a href={pdfUrl} download="original.pdf">Download original PDF</a>
+                      <button className="doc-tool-btn" onClick={() => setIsFullscreen(true)}>Expand PDF</button>
+                    </div>
+                  )}
+                  {viewMode === 'document' && !pdfUrl && (
                     <div className="doc-toolbar">
                       <div className="doc-btn-group">
                         <button
@@ -508,7 +524,7 @@ export default function Workspace({
                   {/* Main Display Area */}
                   {viewMode === 'document' ? (
                     <div className="doc-stage">
-                      {(result?.image_preview || previewUrl) ? (
+                      {pdfUrl ? <PdfPreview url={pdfUrl} /> : (result?.image_preview || previewUrl) ? (
                         <div
                           className="doc-canvas-wrapper"
                           style={{
@@ -794,11 +810,13 @@ export default function Workspace({
                 ✕ Close
               </button>
             </div>
-            <img 
-              src={result?.image_preview || previewUrl || ''} 
-              alt="Document Full Resolution" 
-              style={{ maxWidth: '100%', maxHeight: '82vh', objectFit: 'contain', display: 'block', borderRadius: 8, margin: '0 auto', boxShadow: '0 12px 40px rgba(0,0,0,0.8)' }} 
-            />
+            {pdfUrl ? <PdfPreview url={pdfUrl} expanded /> : (
+              <img
+                src={result?.image_preview || previewUrl || ''}
+                alt="Document Full Resolution"
+                style={{ maxWidth: '100%', maxHeight: '82vh', objectFit: 'contain', display: 'block', borderRadius: 8, margin: '0 auto', boxShadow: '0 12px 40px rgba(0,0,0,0.8)' }}
+              />
+            )}
           </div>
         </div>
       )}

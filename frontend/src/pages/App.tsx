@@ -41,6 +41,12 @@ export default function App() {
   const [pipelineSteps, setPipelineSteps] = useState<PipelineStep[]>(INITIAL_STEPS)
   const [elapsedTime, setElapsedTime] = useState<number>(0)
 
+  useEffect(() => {
+    return () => {
+      if (previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl)
+    }
+  }, [previewUrl])
+
   // Timer for loading feedback
   useEffect(() => {
     let interval: any = null
@@ -61,7 +67,8 @@ export default function App() {
     setIsPdf(isPdfFile)
     
     // Create immediate local object URL for preview
-    const localUrl = URL.createObjectURL(selectedFile)
+    const previewFile = isPdfFile ? selectedFile.slice(0, selectedFile.size, 'application/pdf') : selectedFile
+    const localUrl = URL.createObjectURL(previewFile)
     setPreviewUrl(localUrl)
 
     setLoading(true)

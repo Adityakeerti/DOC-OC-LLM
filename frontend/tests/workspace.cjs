@@ -37,12 +37,13 @@ async function main() {
       }
       return route.abort()
     })
-    async function render(data, warnings = ['Check subject marks', 'Check identity']) {
-      response = { data, warnings, image_preview: 'data:image/png;base64,AA==' }
+    async function render(data, warnings = ['Check subject marks', 'Check identity'], pdf = false) {
+      response = { data, warnings, image_preview: pdf ? undefined : 'data:image/png;base64,AA==' }
       await page.goto('http://localhost:8000/')
       await page.getByRole('button', {name: 'Workspace', exact: true}).click()
       await page.locator('input[type=file]').setInputFiles({
-        name: 'test.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('stub')
+        name: pdf ? 'test.pdf' : 'test.jpg', mimeType: pdf ? 'application/pdf' : 'image/jpeg',
+        buffer: Buffer.from(pdf ? '%PDF-1.4\n%%EOF' : 'stub')
       })
       await page.locator('.result-card').waitFor()
       const text = await page.locator('body').innerText()
@@ -82,6 +83,11 @@ async function main() {
     assert.equal(output.data.result.total_obtained, null)
     assert.equal(output.data.result.percentage, null)
     assert.ok(!('image_preview' in output))
+    await render(sample, [], true)
+    assert.match(await page.locator('.doc-stage object').getAttribute('data'), /^blob:/)
+    assert.equal(await page.locator('.doc-stage img').count(), 0)
+    await page.getByText('Expand PDF').click()
+    assert.equal(await page.locator('.doc-modal-content object').count(), 1)
     assert.deepEqual(errors, [])
     console.log('Workspace smoke checks passed on', fixtures.length, 'stored extracts and synthetic fixtures')
   } finally {
