@@ -10,14 +10,15 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline import prepare, extract, validate
+from dataset.migrate_labels import read_gold
 
 SUFFIXES = {".jpg", ".jpeg", ".png", ".pdf"}
 FIELDS = {
     "": ("board", "examination"),
-    "student_info": ("name", "roll_no", "father_name", "mother_name", "school_name", "dob"),
-    "result": ("total_obtained", "maximum_marks", "percentage", "status"),
+    "student_info": ("name", "roll_no", "father_name", "mother_name", "school_name", "dob", "unique_id", "index_no"),
+    "result": ("total_obtained", "maximum_marks", "percentage", "status", "cgpa", "counting_rule"),
 }
-NUMERIC = {"theory", "practical", "total", "max_marks", "total_obtained", "maximum_marks"}
+NUMERIC = {"cgpa", "internal_assessment", "theory", "practical", "total", "max_marks", "total_obtained", "maximum_marks"}
 
 
 def norm(value):
@@ -75,7 +76,8 @@ class Scores:
             candidates = rows[norm(target["name"])]
             row = candidates.popleft() if candidates else {}
             self.missing += int(not row)
-            for field in ("name", "theory", "practical", "total", "max_marks", "grade"):
+            for field in ("name", "code", "category", "theory", "practical", "internal_assessment",
+                          "total", "max_marks", "grade"):
                 if field in target:
                     check("subjects.", field, row.get(field), target[field], field in row)
         extra = sum(map(len, rows.values()))
@@ -128,7 +130,7 @@ def evaluate(paths, label_dir, replay=None):
         label = label_dir / (path.name + ".json")
         if not label.exists() and stems[path.stem] == 1:
             label = label_dir / (path.stem + ".json")
-        gold = json.loads(label.read_text(encoding="utf-8")) if label.exists() else None
+        gold = read_gold(label) if label.exists() else None
         item["labeled"] = gold is not None
         raw = final = None
         start = time.perf_counter()

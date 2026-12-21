@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline import prepare, extract, validate
+from dataset.migrate_labels import read_gold
 
 DATASET_DIR = Path("dataset")
 MANIFEST_PATH = DATASET_DIR / "manifest.json"
@@ -29,8 +30,7 @@ def load_ground_truth(filename: str) -> dict | None:
     ]
     for c in candidates:
         if c.exists():
-            with open(c, "r", encoding="utf-8") as f:
-                return json.load(f)
+            return read_gold(c)
     return None
 
 
