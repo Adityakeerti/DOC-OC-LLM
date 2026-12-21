@@ -201,14 +201,15 @@ export default function App() {
 
   const localInfo = {
     student_name: studentInfo.name || dataObj.student_name || '',
+    dob: studentInfo.dob || '',
     roll_number: studentInfo.roll_no || dataObj.roll_number || '',
     father_name: studentInfo.father_name || dataObj.father_name || '',
     mother_name: studentInfo.mother_name || dataObj.mother_name || '',
     institution_name: studentInfo.school_name || dataObj.institution_name || '',
     board_name: dataObj.board || dataObj.board_name || '',
     examination_year: dataObj.examination || dataObj.examination_year || '',
-    total_obtained: resultInfo.total_obtained ?? dataObj.total_obtained ?? '',
-    max_marks: resultInfo.maximum_marks ?? dataObj.max_marks ?? '',
+    total_obtained: resultInfo.total_obtained ?? dataObj.total_obtained,
+    max_marks: resultInfo.maximum_marks ?? dataObj.max_marks,
     percentage: resultInfo.percentage ?? dataObj.percentage ?? '',
     result: typeof status === 'string' ? status : '',
   }
@@ -216,10 +217,10 @@ export default function App() {
   const rawSubjects = dataObj.subjects || []
   const localSubjects = rawSubjects.map((s: any) => ({
     name: s.name,
-    marks_theory: s.marks_theory ?? s.theory ?? '',
-    marks_practical: s.marks_practical ?? s.practical ?? '',
-    total_obtained: s.total_obtained ?? s.total ?? '',
-    max_marks: s.max_marks ?? 100,
+    marks_theory: s.marks_theory ?? s.theory,
+    marks_practical: s.marks_practical ?? s.practical,
+    total_obtained: s.total_obtained ?? s.total,
+    max_marks: s.max_marks,
     grade: s.grade || '',
   }))
 

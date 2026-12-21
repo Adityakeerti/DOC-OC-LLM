@@ -72,6 +72,17 @@ const PRELOADED_SAMPLES = [
   { name: 'Synthetic High School', board: 'UBSE', file: 'demo-state.png', tag: 'DEMO' },
 ]
 
+function formatPercentage(value?: number | string | null) {
+  const text = String(value ?? '').trim()
+  if (!text) return '–'
+  return /^\d+(?:\.\d+)?$/.test(text) ? text + '%' : text
+}
+
+function formatTotal(obtained?: number | string | null, maximum?: number | string | null) {
+  if (maximum == null) return String(obtained ?? '–')
+  return `${obtained ?? '–'} / ${maximum}`
+}
+
 export default function Workspace({
   uploadCount,
   file,
@@ -581,7 +592,7 @@ export default function Workspace({
                     <div>
                       <h2 style={{ fontSize: 21, fontWeight: 600 }}>Extracted Records</h2>
                       <span style={{ fontSize: 13, color: 'var(--color-ink-muted)' }}>
-                        Authority: <strong>{detectedBoard || 'Indian Education Authority'}</strong> • Year: <strong>{localInfo.examination_year || '–'}</strong>
+                        Authority: <strong>{detectedBoard || 'Indian Education Authority'}</strong> • Examination: <strong>{localInfo.examination_year || '–'}</strong>
                       </span>
                     </div>
                     <div style={{ display: 'flex', gap: 10 }}>
@@ -619,11 +630,12 @@ export default function Workspace({
                         {[
                           { label: 'Candidate Name', key: 'student_name', val: localInfo.student_name },
                           { label: 'Roll Number', key: 'roll_number', val: localInfo.roll_number },
+                          { label: 'Date of Birth', key: 'dob', val: localInfo.dob },
                           { label: "Father's Name", key: 'father_name', val: localInfo.father_name },
                           { label: "Mother's Name", key: 'mother_name', val: localInfo.mother_name },
                           { label: 'School / Institution', key: 'institution_name', val: localInfo.institution_name },
-                          { label: 'Grand Total Marks', key: 'total_obtained', val: `${localInfo.total_obtained ?? '–'} / ${localInfo.max_marks ?? '–'}` },
-                          { label: 'Percentage', key: 'percentage', val: localInfo.percentage ? `${localInfo.percentage}%` : '–' },
+                          { label: 'Grand Total Marks', key: 'total_obtained', val: formatTotal(localInfo.total_obtained, localInfo.max_marks) },
+                          { label: 'Percentage', key: 'percentage', val: formatPercentage(localInfo.percentage) },
                           { label: 'Result Status', key: 'result', val: localInfo.result },
                         ].map((field, idx) => (
                           <div className="meta-field" key={idx}>

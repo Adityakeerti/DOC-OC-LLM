@@ -55,7 +55,18 @@ async function main() {
       await render({...sample, result}, [])
       assert.equal(await page.locator('.metadata-grid .meta-val').last().innerText(), '–')
     }
+    const meta = page.locator('.metadata-grid .meta-val')
+    const grades = { ...sample, student_info: {dob: '01-01-2000'}, subjects: [{name:'Math', grade:'A1'}] }
+    await render({...grades, result: {percentage:'CGPA 10.0'}}, [])
+    assert.equal(await meta.nth(2).innerText(), '01-01-2000')
+    assert.equal(await meta.nth(6).innerText(), '–')
+    assert.equal(await meta.nth(7).innerText(), 'CGPA 10.0')
+    assert.equal(await page.locator('tbody td').nth(4).innerText(), '–')
+    await render({...sample, result:{percentage:0,total_obtained:0,maximum_marks:100}}, [])
+    assert.equal(await meta.nth(6).innerText(), '0 / 100')
+    assert.equal(await meta.nth(7).innerText(), '0%')
     await render(sample, [])
+    assert.equal(await meta.nth(7).innerText(), '81%')
     assert.match(await page.locator('body').innerText(), /Math.*30.*20.*81/)
     await page.getByText('Edit Fields', {exact: true}).click()
     await page.locator('.metadata-grid input').first().fill('Corrected')
