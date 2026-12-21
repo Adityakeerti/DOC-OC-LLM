@@ -35,8 +35,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ExtractionResult | null>(null)
   const [editable, setEditable] = useState(false)
-  const [localSubjects, setLocalSubjects] = useState<any[]>([])
-  const [localInfo, setLocalInfo] = useState<any>({})
+  // Keep the original response immutable while the table and export share one draft.
+  const [draft, setDraft] = useState<ExtractionResult['data'] | null>(null)
+  const [marksEdited, setMarksEdited] = useState(false)
   const [pipelineSteps, setPipelineSteps] = useState<PipelineStep[]>(INITIAL_STEPS)
   const [elapsedTime, setElapsedTime] = useState<number>(0)
 
@@ -134,37 +135,9 @@ export default function App() {
       // Mark all steps done
       setPipelineSteps(prev => prev.map(s => ({ ...s, status: 'done' })))
 
-      const dataObj: any = resJson.data || {}
-      const studentInfo = dataObj.student_info || {}
-      const resultInfo = dataObj.result || {}
-
-      const normalizedInfo = {
-        student_name: studentInfo.name || dataObj.student_name || '',
-        roll_number: studentInfo.roll_no || dataObj.roll_number || '',
-        father_name: studentInfo.father_name || dataObj.father_name || '',
-        mother_name: studentInfo.mother_name || dataObj.mother_name || '',
-        institution_name: studentInfo.school_name || dataObj.institution_name || '',
-        board_name: dataObj.board || dataObj.board_name || '',
-        examination_year: dataObj.examination || dataObj.examination_year || '',
-        total_obtained: resultInfo.total_obtained ?? dataObj.total_obtained ?? '',
-        max_marks: resultInfo.maximum_marks ?? dataObj.max_marks ?? '',
-        percentage: resultInfo.percentage ?? dataObj.percentage ?? '',
-        result: resultInfo.status ?? dataObj.result ?? 'PASS',
-      }
-
-      const rawSubjects = dataObj.subjects || []
-      const normalizedSubjects = rawSubjects.map((s: any) => ({
-        name: s.name,
-        marks_theory: s.marks_theory ?? s.theory ?? '',
-        marks_practical: s.marks_practical ?? s.practical ?? '',
-        total_obtained: s.total_obtained ?? s.total ?? '',
-        max_marks: s.max_marks ?? 100,
-        grade: s.grade || '',
-      }))
-
+      setDraft(null)
+      setMarksEdited(false)
       setResult(resJson)
-      setLocalInfo(normalizedInfo)
-      setLocalSubjects(normalizedSubjects)
       setUploadCount(prev => prev + 1)
     } catch (err: any) {
       setPipelineSteps(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'error' } : s))
@@ -221,14 +194,57 @@ export default function App() {
     }
   }
 
+  const dataObj: any = draft ?? result?.data ?? {}
+  const studentInfo = dataObj.student_info || {}
+  const resultInfo = dataObj.result || {}
+
+  const localInfo = {
+    student_name: studentInfo.name || dataObj.student_name || '',
+    roll_number: studentInfo.roll_no || dataObj.roll_number || '',
+    father_name: studentInfo.father_name || dataObj.father_name || '',
+    mother_name: studentInfo.mother_name || dataObj.mother_name || '',
+    institution_name: studentInfo.school_name || dataObj.institution_name || '',
+    board_name: dataObj.board || dataObj.board_name || '',
+    examination_year: dataObj.examination || dataObj.examination_year || '',
+    total_obtained: resultInfo.total_obtained ?? dataObj.total_obtained ?? '',
+    max_marks: resultInfo.maximum_marks ?? dataObj.max_marks ?? '',
+    percentage: resultInfo.percentage ?? dataObj.percentage ?? '',
+    result: resultInfo.status ?? dataObj.result ?? 'PASS',
+  }
+
+  const rawSubjects = dataObj.subjects || []
+  const localSubjects = rawSubjects.map((s: any) => ({
+    name: s.name,
+    marks_theory: s.marks_theory ?? s.theory ?? '',
+    marks_practical: s.marks_practical ?? s.practical ?? '',
+    total_obtained: s.total_obtained ?? s.total ?? '',
+    max_marks: s.max_marks ?? 100,
+    grade: s.grade || '',
+  }))
+
   const handleCellChange = (idx: number, key: string, val: string) => {
-    const updated = [...localSubjects]
-    updated[idx] = { ...updated[idx], [key]: val }
-    setLocalSubjects(updated)
+    const field = ({ marks_theory: 'theory', marks_practical: 'practical', total_obtained: 'total' } as Record<string, string>)[key] ?? key
+    const numeric = ['theory', 'practical', 'total', 'max_marks'].includes(field)
+    // Retain partially typed decimals. The export validates before converting them.
+    const updated = rawSubjects.map((row: any, index: number) =>
+      index === idx ? { ...row, [field]: val === '' ? null : val } : row
+    )
+    const invalidate = numeric || field === 'name'
+    if (invalidate) setMarksEdited(true)
+    setDraft({
+      ...dataObj,
+      subjects: updated,
+      result: invalidate
+        ? { ...resultInfo, total_obtained: null, maximum_marks: null, percentage: null }
+        : resultInfo,
+    })
   }
 
   const handleInfoChange = (key: string, val: string) => {
-    setLocalInfo((prev: any) => ({ ...prev, [key]: val }))
+    const field = ({ student_name: 'name', roll_number: 'roll_no', institution_name: 'school_name' } as Record<string, string>)[key] ?? key
+    setDraft(key === 'result'
+      ? { ...dataObj, result: { ...resultInfo, status: val } }
+      : { ...dataObj, student_info: { ...studentInfo, [field]: val } })
   }
 
   return (
@@ -319,7 +335,8 @@ export default function App() {
             isPdf={isPdf}
             loading={loading}
             error={error}
-            result={result}
+            result={result && draft ? { ...result, data: draft } : result}
+            marksEdited={marksEdited}
             detectedBoard={localInfo.board_name || 'AUTHENTICATED BOARD'}
             editable={editable}
             setEditable={setEditable}

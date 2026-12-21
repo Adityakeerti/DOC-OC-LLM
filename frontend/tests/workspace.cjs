@@ -38,7 +38,7 @@ async function main() {
       return route.abort()
     })
     async function render(data, warnings = ['Check subject marks', 'Check identity']) {
-      response = { data, warnings }
+      response = { data, warnings, image_preview: 'data:image/png;base64,AA==' }
       await page.goto('http://localhost:8000/')
       await page.getByRole('button', {name: 'Workspace', exact: true}).click()
       await page.locator('input[type=file]').setInputFiles({
@@ -53,6 +53,20 @@ async function main() {
     for (const data of fixtures) await render(data)
     await render(sample, [])
     assert.match(await page.locator('body').innerText(), /Math.*30.*20.*81/)
+    await page.getByText('Edit Fields', {exact: true}).click()
+    await page.locator('.metadata-grid input').first().fill('Corrected')
+    const total = page.locator('tbody tr input').nth(3)
+    await total.fill('7O')
+    assert.ok(await page.getByText('Lock Fields', {exact: true}).isDisabled())
+    await total.fill('50')
+    await page.getByText('Lock Fields', {exact: true}).click()
+    await page.getByText('RFC 8259 JSON', {exact: true}).click()
+    const output = JSON.parse(await page.locator('.result-card pre').innerText())
+    assert.equal(output.data.student_info.name, 'Corrected')
+    assert.equal(output.data.subjects[0].total, 50)
+    assert.equal(output.data.result.total_obtained, null)
+    assert.equal(output.data.result.percentage, null)
+    assert.ok(!('image_preview' in output))
     assert.deepEqual(errors, [])
     console.log('Workspace smoke checks passed on', fixtures.length, 'stored extracts and synthetic fixtures')
   } finally {

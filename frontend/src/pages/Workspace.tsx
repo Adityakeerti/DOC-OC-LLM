@@ -50,6 +50,7 @@ interface WorkspaceProps {
   loading: boolean
   error: string | null
   result: ExtractionResult | null
+  marksEdited: boolean
   detectedBoard?: string
   editable: boolean
   setEditable: (editable: boolean) => void
@@ -79,6 +80,7 @@ export default function Workspace({
   loading,
   error,
   result,
+  marksEdited,
   detectedBoard,
   editable,
   setEditable,
@@ -101,22 +103,50 @@ export default function Workspace({
   const [showOverlay, setShowOverlay] = useState<boolean>(true)
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false)
 
-  const copyJson = () => {
-    if (!result) return
-    navigator.clipboard.writeText(JSON.stringify(result, null, 2))
-    setJsonCopied(true)
-    setTimeout(() => setJsonCopied(false), 2000)
-  }
-
+  const [copyFailed, setCopyFailed] = useState(false)
   const warnings = [...(result?.warnings ?? [])]
-  for (const row of localSubjects) {
-    const values = [row.marks_theory, row.marks_practical, row.total_obtained]
-    if (values.some(value => value == null || value === '')) continue
-    const [theory, practical, total] = values.map(Number)
-    if (Math.abs(theory + practical - total) > 0.000001) {
+  if (marksEdited) {
+    warnings.push('Subjects were edited. Overall marks and percentage have been cleared. Check the original document before using this record.')
+  }
+  let invalidMarks = false
+  const subjects = result?.data.subjects?.map(subject => {
+    const row: Record<string, unknown> = { ...subject }
+    for (const key of ['theory', 'practical', 'total', 'max_marks']) {
+      const value = row[key]
+      if (value == null) continue
+      if (!/^\d+(?:\.\d+)?$/.test(String(value)) || !Number.isFinite(Number(value))) {
+        invalidMarks = true
+        warnings.push(`${row.name}: enter a non-negative number or leave ${key} blank.`)
+      } else {
+        row[key] = Number(value)
+      }
+    }
+    const { theory, practical, total, max_marks } = row
+    if (typeof theory === 'number' && typeof practical === 'number' && typeof total === 'number'
+      && Math.abs(theory + practical - total) > 0.000001) {
       warnings.push(`${row.name}: ${theory} + ${practical} does not equal ${total}.`)
     }
+    if (typeof total === 'number' && typeof max_marks === 'number' && total > max_marks) {
+      warnings.push(`${row.name}: the total exceeds the maximum.`)
+    }
+    return row
+  })
+  const exportJson = invalidMarks || !result ? null : JSON.stringify({
+    data: { ...result.data, subjects }, warnings, timing: result.timing,
+  }, null, 2)
+
+  const copyJson = async () => {
+    if (!exportJson) return
+    setCopyFailed(false)
+    try {
+      await navigator.clipboard.writeText(exportJson)
+      setJsonCopied(true)
+      setTimeout(() => setJsonCopied(false), 2000)
+    } catch {
+      setCopyFailed(true)
+    }
   }
+
   const timing = result?.timing || {}
   const totalTiming = (
     (timing.preprocess || 0) +
@@ -555,7 +585,7 @@ export default function Workspace({
                       </span>
                     </div>
                     <div style={{ display: 'flex', gap: 10 }}>
-                      <button className="btn-pearl-capsule" onClick={() => setEditable(!editable)}>
+                      <button className="btn-pearl-capsule" disabled={editable && invalidMarks} onClick={() => setEditable(!editable)}>
                         {editable ? 'Lock Fields' : 'Edit Fields'}
                       </button>
                       <button className="btn-primary" onClick={() => window.location.reload()} style={{ fontSize: 13, padding: '6px 14px' }}>
@@ -715,14 +745,14 @@ export default function Workspace({
                     <div style={{ background: 'var(--color-surface-2)', borderRadius: 10, padding: 16 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
                         <span style={{ fontSize: 12, fontFamily: 'monospace', color: 'var(--color-ink-muted)' }}>
-                          Pydantic Validated RFC 8259 JSON
+                          {copyFailed ? 'Copy failed. Select the JSON below to copy manually.' : 'Current record and review warnings'}
                         </span>
-                        <button className="tab-btn copy-btn" onClick={copyJson} style={{ color: jsonCopied ? '#22c55e' : 'var(--color-ink)' }}>
+                        <button className="tab-btn copy-btn" disabled={!exportJson} onClick={copyJson} style={{ color: jsonCopied ? '#22c55e' : 'var(--color-ink)' }}>
                           {jsonCopied ? '✓ Copied' : 'Copy JSON'}
                         </button>
                       </div>
                       <pre style={{ margin: 0, fontFamily: 'monospace', fontSize: 12, lineHeight: 1.5, color: '#a9b1d6', overflowX: 'auto', maxHeight: 420 }}>
-                        {JSON.stringify(result, null, 2)}
+                        {exportJson ?? 'Correct invalid marks before exporting.'}
                       </pre>
                     </div>
                   )}
