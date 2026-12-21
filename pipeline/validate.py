@@ -7,6 +7,7 @@ Uses Pydantic for type-safe schemas and adds arithmetic sanity checks
 This catches VLM mistakes before the data reaches the user.
 """
 
+import math
 import re
 from typing import Optional
 from pydantic import BaseModel, field_validator
@@ -531,9 +532,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
             subj.practical = None
             warnings.append(f"{subj.name}: Practical reset to null because Theory equals Total ({subj.total})")
 
-        if subj.total is not None and subj.max_marks is not None and subj.total > subj.max_marks:
-            warnings.append(f"{subj.name}: total exceeds the printed maximum.")
-
         if subj.theory is None or subj.practical is None or subj.total is None:
             continue
 
@@ -579,6 +577,14 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
     return warnings
 
 
+def invalid_range(subject: Subject) -> bool:
+    maximum = subject.max_marks
+    values = (subject.theory, subject.practical, subject.internal_assessment, subject.total)
+    return (maximum is not None and (not math.isfinite(maximum) or maximum <= 0)
+            or any(v is not None and (not math.isfinite(v) or v < 0 or maximum is not None and v > maximum)
+                   for v in values))
+
+
 def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     """
     Cross-check printed results without filling in absent fields.
@@ -587,6 +593,10 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     board_text = ((marksheet.board or "") + " " + (marksheet.examination or "")).upper()
     is_karnataka = "KARNATAKA" in board_text
 
+    invalid = [f"{s.name}: mark outside valid range or invalid maximum."
+               for s in marksheet.subjects if invalid_range(s)]
+    if invalid:
+        return invalid
     rule = re.sub(r"[-_\s]+", " ", marksheet.result.counting_rule or "").lower().strip()
     best_five = bool(re.fullmatch(r"best (?:of )?(?:5|five)(?: subjects)?", rule))
     if rule and not best_five and rule not in {"all", "all subjects", "compulsory", "main"}:
@@ -633,7 +643,9 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
 def verify_result(result: Result) -> list[str]:
     warnings = []
     obtained, maximum = result.total_obtained, result.maximum_marks
-    if maximum is not None and (maximum <= 0 or obtained is not None and obtained > maximum):
+    if ((obtained is not None and (not math.isfinite(obtained) or obtained < 0))
+            or maximum is not None and (not math.isfinite(maximum) or maximum <= 0
+                                        or obtained is not None and obtained > maximum)):
         warnings.append("Overall marks or maximum outside the valid range.")
     if result.percentage is not None:
         match = re.fullmatch(r"([0-9]+(?:[.][0-9]+)?)\s*%?", result.percentage)
