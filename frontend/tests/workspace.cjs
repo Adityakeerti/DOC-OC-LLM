@@ -20,9 +20,54 @@ const sample = {
   result: {status: 'PASS', total_obtained: 81, maximum_marks: 100, percentage: '81%'}
 }
 
+async function checkLegacy(browser) {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  let data
+  const alerts = []
+  page.on('dialog', dialog => { alerts.push(dialog.message()); dialog.dismiss() })
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url())
+    if (u.origin !== 'http://review.test') return route.abort()
+    if (u.pathname === '/') return route.fulfill({ path: path.resolve('../UI.html') })
+    if (u.pathname === '/process') return route.fulfill({ json: {data}, status: data ? 200 : 500 })
+    return route.abort()
+  })
+  await page.goto('http://review.test/')
+  const upload = () => page.evaluate(() => handleFile(new File(['stub'], 'test.jpg')))
+  for (data of [...fixtures, {...sample, result: {percentage: 0}}]) {
+    await upload()
+    assert.deepEqual(JSON.parse(await page.locator('#raw-json').textContent()), data)
+    assert.equal(await page.locator('#kpi-status').textContent(), data.result?.status || '–')
+  }
+  assert.equal(await page.locator('#kpi-pct').textContent(), '0%')
+  data = null
+  await upload()
+  assert.equal(alerts.length, 1)
+  assert.ok(await page.locator('#results-stream').isHidden())
+  assert.ok(await page.locator('#btn-download').isHidden())
+  assert.ok(await page.evaluate(() => extractedPayload === null))
+  // Model a transport that completes late even when the request was aborted.
+  const current = await page.evaluate(async () => {
+    const saved = window.fetch
+    let release
+    window.fetch = () => new Promise(resolve => { release = resolve })
+    const late = handleFile(new File(['old'], 'old.jpg'))
+    window.fetch = async () => Response.json({ data: { board: 'Current' } })
+    await handleFile(new File(['new'], 'new.jpg'))
+    release(Response.json({ data: { board: 'Stale' } }))
+    await late
+    window.fetch = saved
+    return extractedPayload.board
+  })
+  assert.equal(current, 'Current')
+  await page.close()
+}
+
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
   try {
+    await checkLegacy(browser)
     const page = await browser.newPage()
     page.setDefaultTimeout(5000)
     const errors = []
