@@ -1,0 +1,23 @@
+import unittest
+
+from pipeline.validate import validate
+
+
+def row(name, total, theory=None, practical=None, maximum=100, **extra):
+    return dict(name=name, theory=theory, practical=practical,
+                total=total, max_marks=maximum, **extra)
+
+
+def read(*subjects, result=None, **data):
+    return validate({"subjects": list(subjects), "result": result or {}, **data})
+
+
+class ValidationTests(unittest.TestCase):
+
+    def test_order_never_changes_awarded_marks(self):
+        rows = [row("A", 50, 30, 20), row("B", 60, 40, 20)]
+        for diff in (5, 10, 20):
+            for ordered in (rows, rows[::-1]):
+                sheet, warnings = read(*ordered, result={"total_obtained": 110 + diff})
+                self.assertEqual({s.name: s.total for s in sheet.subjects}, {"A": 50, "B": 60})
+                self.assertTrue(warnings)
