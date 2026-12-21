@@ -15,3 +15,6 @@ class ExtractionTests(unittest.TestCase):
         payload = send.call_args.kwargs["json"]
         self.assertEqual(payload["temperature"], 0)
         self.assertIsInstance(payload["seed"], int)
+
+    def test_no_real_ids_or_marksheet_examples(self):
+        self.assertNotRegex(engine.SYSTEM_PROMPT, r"\d{6,}")
