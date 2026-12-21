@@ -322,6 +322,14 @@ def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
 
 # ── Arithmetic Checks ─────────────────────────────────────────────────────────
 
+def component_conflict(subject: Subject) -> bool:
+    components = [v for v in (subject.theory, subject.practical, subject.internal_assessment)
+                  if v is not None]
+    return (subject.total is not None and bool(components)
+            and (sum(components) > subject.total + 1e-6
+                 or len(components) > 1 and abs(sum(components) - subject.total) > 1e-6))
+
+
 def check_arithmetic(marksheet: Marksheet) -> list[str]:
     """
     Verify that theory + practical = total for each subject.
@@ -447,33 +455,8 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
                     f"auto-reconciled Theory to {subj.theory} (Total {subj.total} - Practical {subj.practical})"
                 )
 
-        if subj.theory is None or subj.practical is None or subj.total is None:
-            continue
-
-        expected = subj.theory + subj.practical
-
-        if abs(expected - subj.total) > 1:
-            if subj.total in [100.0, 50.0, 75.0, 200.0] and expected < subj.total:
-                old_total = subj.total
-                if subj.max_marks is None:
-                    subj.max_marks = old_total
-                subj.total = expected
-                warnings.append(
-                    f"{subj.name}: Auto-reconciled total marks obtained to {expected} "
-                    f"({subj.theory} + {subj.practical}), max marks set to {old_total}"
-                )
-            elif abs(expected - subj.total) <= 3 and expected <= (subj.max_marks or 100.0):
-                old_total = subj.total
-                subj.total = expected
-                warnings.append(
-                    f"{subj.name}: Corrected OCR total digit slip from {old_total} to {expected} "
-                    f"({subj.theory} + {subj.practical})"
-                )
-            else:
-                warnings.append(
-                    f"{subj.name}: {subj.theory} + {subj.practical} = {expected}, "
-                    f"but total shows {subj.total}"
-                )
+        if component_conflict(subj):
+            warnings.append(f"{subj.name}: component marks disagree with the total. Check each column.")
 
     # 3. Detect duplicate parents (Mother == Father slip)
     if marksheet.student_info.mother_name and marksheet.student_info.father_name:
@@ -505,6 +488,8 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
                for s in marksheet.subjects if invalid_range(s)]
     if invalid:
         return invalid
+    if any(component_conflict(s) for s in marksheet.subjects):
+        return warnings
     rule = re.sub(r"[-_\s]+", " ", marksheet.result.counting_rule or "").lower().strip()
     best_five = bool(re.fullmatch(r"best (?:of )?(?:5|five)(?: subjects)?", rule))
     if rule and not best_five and rule not in {"all", "all subjects", "compulsory", "main"}:
