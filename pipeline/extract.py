@@ -107,6 +107,20 @@ Do not generate rows for section headings. Preserve academic grade-only rows.
 CISCE: use the printed percentage marks of each main subject. Leave theory and practical null.
 Exclude indented ICSE sub-papers. Preserve separate external subjects for ISC.
 
+Use the actual layout even when the board changes format by year:
+- CBSE may have seven or eight roll digits. XXX or dashes mean no component. A shared IA/PR
+  column goes in practical. If only academic grades are printed, leave all marks null and
+  put a printed CGPA in result.cgpa. Missing fields and grades are never zero.
+- UP may print MAX before THEORY. Haryana may print a single score followed by pass marks
+  and maximum, or separate theory and practical scores. For a single score use total only.
+- When PR and IA have separate columns, record PR under practical and IA under
+  internal_assessment. Leave each blank cell null. Never repeat a total in a blank cell.
+- Include additional numeric subjects and set category to "additional" on those rows.
+  Record subject code under code, AB or EX under assessment_status, and a printed
+  best-five rule under counting_rule. Keep the exact printed grade on its own row.
+- Copy unique_id, index_no and enrollment_no separately if printed. Never pad an identifier.
+- Copy credits and term only where explicitly shown. Skip co-scholastic activities.
+
 Return the exact printed result status. Overall marks and percentage must be null unless
 explicitly printed for this student. Never calculate them or copy a minimum pass percentage."""
 
