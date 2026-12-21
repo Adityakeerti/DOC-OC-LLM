@@ -32,8 +32,8 @@ class ValidationTests(unittest.TestCase):
     def test_zero_counts_towards_maximum(self):
         for score in (80, 0):
             sheet, _ = read(row("A", 0), row("B", score))
-            self.assertEqual(sheet.result.maximum_marks, 200)
-            self.assertEqual(sheet.result.percentage, f"{score / 2}%")
+            self.assertEqual(sheet.calculated.maximum_marks, 200)
+            self.assertEqual(sheet.calculated.percentage, f"{score / 2}%")
 
     def test_missing_subject_preserves_printed_aggregate(self):
         for score in (359, 450):
@@ -52,3 +52,10 @@ class ValidationTests(unittest.TestCase):
                 "total_obtained": 80, "maximum_marks": 100, "percentage": percentage})
             self.assertTrue(any("percentage" in text.lower() for text in notices))
             self.assertEqual(sheet.result.percentage, "75%" if percentage == "75%" else None)
+
+    def test_calculation_is_not_a_printed_field(self):
+        sheet, _ = read(row("Math", 81))
+        self.assertIsNone(sheet.result.total_obtained)
+        self.assertIsNone(sheet.result.maximum_marks)
+        self.assertIsNone(sheet.result.percentage)
+        self.assertEqual(sheet.calculated.total_obtained, 81)
