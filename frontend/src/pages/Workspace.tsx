@@ -108,6 +108,15 @@ export default function Workspace({
     setTimeout(() => setJsonCopied(false), 2000)
   }
 
+  const warnings = [...(result?.warnings ?? [])]
+  for (const row of localSubjects) {
+    const values = [row.marks_theory, row.marks_practical, row.total_obtained]
+    if (values.some(value => value == null || value === '')) continue
+    const [theory, practical, total] = values.map(Number)
+    if (Math.abs(theory + practical - total) > 0.000001) {
+      warnings.push(`${row.name}: ${theory} + ${practical} does not equal ${total}.`)
+    }
+  }
   const timing = result?.timing || {}
   const totalTiming = (
     (timing.preprocess || 0) +
@@ -357,36 +366,12 @@ export default function Workspace({
                 </a>
               </div>
 
-              {/* Verification & Certification Status Banner */}
-              <div style={{
-                background: 'rgba(34,197,94,0.06)',
-                border: '1px solid rgba(34,197,94,0.22)',
-                borderRadius: 12,
-                padding: '12px 18px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 12,
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, fontWeight: 500 }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                    <polyline points="22 4 12 14.01 9 11.01" />
-                  </svg>
-                  <span style={{ color: 'var(--color-ink)' }}>
-                    <strong style={{ color: '#22c55e' }}>Verification Complete:</strong> Pydantic schema validated and arithmetic parity certified (Theory + Practical == Total marks).
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <span style={{ fontSize: 11, background: 'rgba(34,197,94,0.12)', color: '#22c55e', padding: '3px 8px', borderRadius: 4, fontWeight: 600, fontFamily: 'monospace' }}>
-                    Parity Certified
-                  </span>
-                  <span style={{ fontSize: 11, background: 'rgba(0,153,255,0.12)', color: '#38bdf8', padding: '3px 8px', borderRadius: 4, fontWeight: 600, fontFamily: 'monospace' }}>
-                    Deterministic Schema
-                  </span>
-                </div>
-              </div>
+              <section role="status" className="review-notices">
+                <strong>{warnings.length ? 'Review required' : 'Compare the extracted fields with the document'}</strong>
+                {warnings.length > 0 && (
+                  <ul>{warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>
+                )}
+              </section>
 
               {/* Split Workspace Layout */}
               <div className="result-workspace-split">
@@ -557,7 +542,6 @@ export default function Workspace({
                     <DetChip label="Model Engine" value="Gemma-4-E2B" ok={true} />
                     <DetChip label="GBNF Logit Lock" value="Schema Enforced" ok={true} />
                     <DetChip label="Name Grounding" value="Spatial Grounded" ok={true} />
-                    <DetChip label="Parity Audit" value="Arithmetic Valid" ok={true} />
                   </div>
                 </div>
 
@@ -865,18 +849,6 @@ function LayoutVisualizer({ result, localInfo }: { result: any; localInfo: any }
               <rect x={W - 46} y={142 + r * 22} width={20} height={5} rx={2} fill="#38bdf8" opacity="0.8" />
             </g>
           ))}
-        </g>
-
-        {/* 4. Self-Healing & GBNF Status Seal */}
-        <g style={{ animation: 'fadeInBox 0.4s ease 0.45s both' }}>
-          <rect x={16} y={276} width={W - 32} height={36} rx="4"
-            fill="rgba(34,197,94,0.1)" stroke="#22c55e" strokeWidth="1.5" />
-          <text x={W / 2} y={292} fontSize="8.5" fill="#22c55e" fontFamily="monospace" fontWeight="600" textAnchor="middle">
-            ARITHMETIC PARITY: PASS (T+P==Total)
-          </text>
-          <text x={W / 2} y={304} fontSize="8" fill="#38bdf8" fontFamily="monospace" textAnchor="middle">
-            GBNF Grammar: RFC 8259 Valid
-          </text>
         </g>
 
         {/* Legend */}

@@ -1792,3 +1792,15 @@ td {
   20%, 60% { transform: translateX(-4px); }
   40%, 80% { transform: translateX(4px); }
 }
+
+.review-notices {
+  padding: 14px 18px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  border-radius: 12px;
+  color: var(--color-ink);
+  line-height: 1.5;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.review-notices ul { margin: 6px 0 0; padding-left: 20px; }
