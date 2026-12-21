@@ -59,3 +59,38 @@ class BatchSubmission(unittest.TestCase):
                 self.assertEqual(json.loads(saved.read_text())['marksheets'], [record])
                 self.assertEqual(saved.stat().st_mode & 0o077, 0)
             self.assertEqual(len(list(Path(tmp).iterdir())), 2)
+
+
+class BackendReadiness(unittest.IsolatedAsyncioTestCase):
+    async def test_probe_detects_unavailable_backend(self):
+        import httpx
+        from unittest.mock import AsyncMock
+        with patch.dict(service.os.environ, VLM_BACKEND="http"), \
+                patch.object(service.httpx.AsyncClient, 'get', new_callable=AsyncMock) as get:
+            get.return_value = httpx.Response(503)
+            self.assertEqual((await service.health()).status_code, 503)
+            get.side_effect = httpx.ConnectError("unavailable")
+            self.assertEqual((await service.health()).status_code, 503)
+
+    async def test_health_stays_available_during_inference(self):
+        import asyncio
+        import threading
+        import httpx
+        started, release = threading.Event(), threading.Event()
+
+        def slow(_):
+            started.set()
+            return {"released": release.wait(2)}
+
+        transport = httpx.ASGITransport(app=service.app)
+        with patch.object(service, '_process', side_effect=slow), \
+                patch.dict(service.os.environ, VLM_BACKEND='transformers'), \
+                patch.object(service.app.state, 'model_ready', True, create=True):
+            async with httpx.AsyncClient(transport=transport, base_url='http://test') as c:
+                task = asyncio.create_task(c.post('/process', files={'file': ('image.png', b'x')}))
+                try:
+                    self.assertTrue(await asyncio.to_thread(started.wait, 1))
+                    self.assertEqual((await c.get('/health')).status_code, 200)
+                finally:
+                    release.set()
+                self.assertTrue((await task).json()['released'])

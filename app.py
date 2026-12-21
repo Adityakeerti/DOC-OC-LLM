@@ -11,11 +11,15 @@ except ImportError:
 
 import os
 import gradio as gr
+
+if os.environ.get("SPACE_ID") or os.environ.get("SPACES_ZERO_GPU"):
+    os.environ.setdefault("VLM_BACKEND", "transformers")
+
 from pipeline import extract, validate, prepare
 from pipeline.extract import init_inprocess_vlm
 
 # Preload in-process VLM at module level for ZeroGPU CUDA context registration
-if os.environ.get("SPACE_ID") or os.environ.get("SPACES_ZERO_GPU"):
+if os.environ.get("VLM_BACKEND") == "transformers":
     init_inprocess_vlm()
 
 

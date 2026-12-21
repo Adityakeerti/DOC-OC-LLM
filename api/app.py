@@ -8,6 +8,11 @@ Run with:  python app.py
 """
 
 import os
+from contextlib import asynccontextmanager
+from urllib.parse import urljoin
+
+import anyio
+import httpx
 import io
 import base64
 import time
@@ -44,7 +49,17 @@ def store_batch(run_id: str, payload: dict):
 
 # ── App Setup ─────────────────────────────────────────────────────────────────
 
+@asynccontextmanager
+async def lifespan(application):
+    if os.getenv("VLM_BACKEND", "http") == "transformers":
+        from pipeline.extract import init_inprocess_vlm
+        model, processor = await anyio.to_thread.run_sync(init_inprocess_vlm)
+        application.state.model_ready = model is not None and processor is not None
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="DOC-OC v6",
     description="Universal Marksheet Extractor — powered by local VLMs",
 )
@@ -80,6 +95,11 @@ if frontend_assets.exists():
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
+# llama-server is configured for one slot. Queue inference without tying up
+# the event loop or consuming the entire worker thread pool.
+inference_slots = anyio.CapacityLimiter(1)
+
+
 @app.post("/process")
 async def process_marksheet(file: UploadFile = File(...)):
     """
@@ -87,7 +107,11 @@ async def process_marksheet(file: UploadFile = File(...)):
 
     Returns JSON with: data, warnings, timing
     """
-    contents = await file.read()
+    return await anyio.to_thread.run_sync(_process, file, limiter=inference_slots)
+
+
+def _process(file: UploadFile):
+    contents = file.file.read()
     suffix = Path(file.filename).suffix or ".jpg"
 
     # Save upload to a temp file (preprocess needs a file path)
@@ -202,7 +226,22 @@ async def serve_ui():
 
 @app.get("/health")
 async def health():
-    """Quick check that the API is running."""
+    """Check readiness of the selected backend without running inference."""
+    backend = os.getenv("VLM_BACKEND", "http")
+    ready = False
+    if backend == "transformers":
+        ready = getattr(app.state, "model_ready", False)
+    elif backend == "http":
+        url = os.getenv("VLM_API_URL", "http://localhost:8080/v1/chat/completions")
+        health_url = os.getenv("VLM_HEALTH_URL") or urljoin(url, "/health")
+        try:
+            async with httpx.AsyncClient(timeout=2.0) as client:
+                response = await client.get(health_url)
+                ready = response.is_success
+        except (httpx.HTTPError, httpx.InvalidURL):
+            pass
+    if not ready:
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
     return {"status": "ok"}
 
 
