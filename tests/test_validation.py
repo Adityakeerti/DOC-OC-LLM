@@ -80,3 +80,8 @@ class ValidationTests(unittest.TestCase):
             sheet, notices = read(subject)
             self.assertIsNone(sheet.calculated)
             self.assertTrue(any("range" in m for m in notices))
+
+    def test_equal_and_zero_components(self):
+        for th, pr, total in [(50, 50, None), (65, 0, 65), (0, 20, 20), (0, 0, 0)]:
+            subject = read(row("IT", total, th, pr))[0].subjects[0]
+            self.assertEqual((subject.theory, subject.practical), (th, pr))

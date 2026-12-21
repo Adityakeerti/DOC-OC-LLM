@@ -437,48 +437,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
             warnings.append(f"{subj.name}: Single-score board: Set Total to scored marks {subj.total} (Max={subj.max_marks})")
             continue
 
-        # If practical was duplicated from total (e.g. Theory 62, Practical 82, Total 82)
-        if subj.practical is not None and subj.total is not None and subj.practical == subj.total:
-            if subj.theory is not None and subj.theory < subj.total:
-                diff = round(subj.total - subj.theory, 2)
-                if 0 < diff <= 75:
-                    subj.practical = diff
-                    warnings.append(
-                        f"{subj.name}: Reconciled duplicated practical from Total to {diff} "
-                        f"(Total {subj.total} - Theory {subj.theory})"
-                    )
-            else:
-                subj.practical = None
-
-        # If model put Total into Theory column (e.g. Theory 74, Practical 20, Total 74)
-        if subj.theory is not None and subj.total is not None and subj.theory == subj.total and subj.practical is not None:
-            if 0 < subj.practical <= 50.0 and subj.total > subj.practical:
-                actual_theory = round(subj.total - subj.practical, 2)
-                if actual_theory > 0:
-                    subj.theory = actual_theory
-                    warnings.append(
-                        f"{subj.name}: Reconciled Theory to {actual_theory} "
-                        f"(Total {subj.total} - Practical {subj.practical})"
-                    )
-            else:
-                subj.practical = None
-
-        # Duplicated Practical from Theory
-        if subj.practical is not None and subj.theory is not None and subj.practical == subj.theory:
-            if subj.total is not None and subj.total > subj.theory and subj.total <= 100.0:
-                # Valid Total (e.g. 70.0) with Theory=30, Practical=30 -> Theory was OCR digit confusion (70 - 30 = 40)
-                actual_theory = round(subj.total - subj.practical, 2)
-                subj.theory = actual_theory
-                warnings.append(
-                    f"{subj.name}: Corrected Theory to {actual_theory} "
-                    f"(Total {subj.total} - Practical {subj.practical})"
-                )
-            elif subj.total is None or subj.total == subj.theory or subj.total > 100.0 or (subj.theory + subj.practical != subj.total):
-                subj.practical = None
-                subj.total = subj.theory
-                subj.max_marks = 100.0
-                warnings.append(f"{subj.name}: Practical reset to null because Theory equals Practical ({subj.theory})")
-
         # Swapped Theory and Practical in standard academic subjects (e.g. Theory=20, Practical=62 -> swap)
         if norm_subj in STANDARD_THEORY_SUBJS:
             if subj.theory is not None and subj.practical is not None and subj.practical > 30.0 and subj.theory <= 30.0:
@@ -526,11 +484,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
                     f"{subj.name}: Theory ({old_theory}) exceeded Total ({subj.total}) — misread subject code; "
                     f"auto-reconciled Theory to {subj.theory} (Total {subj.total} - Practical {subj.practical})"
                 )
-
-        # Self-healing: if theory equals total, practical was blank/zero
-        if subj.theory is not None and subj.total is not None and subj.theory == subj.total and subj.practical is not None:
-            subj.practical = None
-            warnings.append(f"{subj.name}: Practical reset to null because Theory equals Total ({subj.total})")
 
         if subj.theory is None or subj.practical is None or subj.total is None:
             continue
