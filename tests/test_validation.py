@@ -91,3 +91,11 @@ class ValidationTests(unittest.TestCase):
             subject = read(row("X", total, th, pr, maximum=125))[0].subjects[0]
             self.assertEqual((subject.theory, subject.practical, subject.total, subject.max_marks),
                              (th, pr, total, 125))
+
+    def test_one_mark_matters(self):
+        for total in (74, 76, 77, 100):
+            sheet, notices = read(row("X", total, 55, 20))
+            self.assertEqual(sheet.subjects[0].total, total)
+            self.assertTrue(any("component" in m for m in notices))
+            self.assertIsNone(sheet.calculated)
+        self.assertFalse(any("component" in m for m in read(row("X", 80, 55, 20, internal_assessment=5))[1]))
