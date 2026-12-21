@@ -106,17 +106,7 @@ class Result(BaseModel):
     def coerce_percentage(cls, v):
         if v is None:
             return None
-        s = str(v).strip()
-        if "/" in s:
-            parts = s.split("/")
-            try:
-                num = _clean_numeric(parts[0])
-                den = _clean_numeric(parts[1])
-                if num is not None and den is not None and den > 0:
-                    return f"{round((num / den) * 100, 2)}%"
-            except Exception:
-                pass
-        return s
+        return str(v).strip() or None
 
     @field_validator("status")
     @classmethod
@@ -644,17 +634,26 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     if marksheet.result.maximum_marks is None:
         marksheet.result.maximum_marks = sum_max
 
-    # 3. Percentage reconciliation — only compute if not already provided or clearly broken
-    has_valid_pct = bool(
-        marksheet.result.percentage and
-        any(c.isdigit() for c in marksheet.result.percentage) and
-        "%" in marksheet.result.percentage
-    )
-    if not has_valid_pct:
-        if marksheet.result.maximum_marks and marksheet.result.total_obtained is not None:
-            pct = round((marksheet.result.total_obtained / marksheet.result.maximum_marks) * 100, 2)
-            marksheet.result.percentage = f"{pct}%"
+    return warnings
 
+
+def verify_result(result: Result) -> list[str]:
+    warnings = []
+    obtained, maximum = result.total_obtained, result.maximum_marks
+    if maximum is not None and (maximum <= 0 or obtained is not None and obtained > maximum):
+        warnings.append("Overall marks or maximum outside the valid range.")
+    if result.percentage is not None:
+        match = re.fullmatch(r"([0-9]+(?:[.][0-9]+)?)\s*%?", result.percentage)
+        if not match or float(match[1]) > 100:
+            warnings.append("Invalid percentage. Check the printed result.")
+            result.percentage = None
+        else:
+            value = float(match[1])
+            result.percentage = match[1] + "%"
+            if maximum and obtained is not None and abs(value - obtained * 100 / maximum) > 0.01:
+                warnings.append("Percentage disagrees with the printed overall marks.")
+    elif maximum and obtained is not None and 0 <= obtained <= maximum:
+        result.percentage = f"{round(obtained * 100 / maximum, 2)}%"
     return warnings
 
 
@@ -685,5 +684,5 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
     # Step 4: Reconcile grand total & percentage if missing or partial
     agg_warnings = reconcile_aggregate_results(marksheet)
 
-    warnings = board_warnings + icse_warnings + arith_warnings + agg_warnings
+    warnings = board_warnings + icse_warnings + arith_warnings + agg_warnings + verify_result(marksheet.result)
     return marksheet, warnings
