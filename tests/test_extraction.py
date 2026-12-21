@@ -18,3 +18,15 @@ class ExtractionTests(unittest.TestCase):
 
     def test_no_real_ids_or_marksheet_examples(self):
         self.assertNotRegex(engine.SYSTEM_PROMPT, r"\d{6,}")
+
+    def test_separate_columns(self):
+        from pipeline.validate import Marksheet
+        record = Marksheet.model_validate({
+            "student_info": {"unique_id": "0000001", "index_no": "001/04"},
+            "subjects": [{"name": "X", "code": "001", "internal_assessment": "09",
+                          "practical": "11", "category": "additional"}],
+            "result": {"cgpa": "8.5", "counting_rule": "best five"}})
+        self.assertEqual(record.student_info.index_no, "001/04")
+        self.assertEqual(record.subjects[0].internal_assessment, 9)
+        self.assertEqual(record.subjects[0].practical, 11)
+        self.assertIsNone(record.result.percentage)
