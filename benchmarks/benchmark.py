@@ -13,6 +13,7 @@ from pipeline import prepare, extract, validate
 from dataset.migrate_labels import read_gold
 from dataset.groups import group_records, gold_path
 
+STATUSES = ("PASS", "FAIL", "COMPARTMENT", "QUALIFIED")
 SUFFIXES = {".jpg", ".jpeg", ".png", ".pdf"}
 FIELDS = {
     "": ("board", "examination"),
@@ -42,6 +43,8 @@ class Scores:
     """Count reviewed fields only. Missing expected values and surplus rows stay visible."""
 
     def __init__(self):
+        self.statuses = Counter()
+        self.status_correct = Counter()
         self.correct = Counter()
         self.expected = Counter()
         self.missing = self.extra = self.documents = self.exact = 0
@@ -58,6 +61,11 @@ class Scores:
             matched = present and equal(key, actual, expected)
             self.correct[label] += int(matched)
             exact &= matched
+            if label == "result.status":
+                status = norm(expected).upper()
+                bucket = status if status in STATUSES else "OTHER"
+                self.statuses[bucket] += 1
+                self.status_correct[bucket] += int(matched)
 
         for group, fields in FIELDS.items():
             source = prediction.get(group) if group else prediction
@@ -91,6 +99,11 @@ class Scores:
             "exact_documents": self.exact,
             "missing_subjects": self.missing,
             "extra_subjects": self.extra,
+            "status_coverage": {
+                key: {"expected": self.statuses[key], "correct": self.status_correct[key]}
+                for key in (*STATUSES, "OTHER")
+            },
+            "untested_statuses": [key for key in STATUSES if not self.statuses[key]],
             "fields": {
                 key: {"correct": self.correct[key], "expected": count,
                       "ratio": self.correct[key] / count}
