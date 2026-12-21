@@ -51,6 +51,10 @@ async function main() {
       assert.equal(await page.locator('.result-card tbody tr').count(), data.subjects.length)
     }
     for (const data of fixtures) await render(data)
+    for (const result of [{status: null}, {}, undefined, null]) {
+      await render({...sample, result}, [])
+      assert.equal(await page.locator('.metadata-grid .meta-val').last().innerText(), '–')
+    }
     await render(sample, [])
     assert.match(await page.locator('body').innerText(), /Math.*30.*20.*81/)
     await page.getByText('Edit Fields', {exact: true}).click()
