@@ -68,3 +68,9 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(read(*rows)[0].calculated.total_obtained, 357)
         self.assertIsNone(read(*rows, result={"counting_rule": "weighted"})[0].calculated)
         self.assertIsNone(read(row("X", 33, maximum=None))[0].calculated.percentage)
+
+    def test_maximum_is_independent_of_total(self):
+        sheet, warnings = read(row("X", 160, 70, 90))
+        s = sheet.subjects[0]
+        self.assertEqual((s.theory, s.practical, s.total, s.max_marks), (70, 90, 160, 100))
+        self.assertTrue(any("maximum" in m for m in warnings))
