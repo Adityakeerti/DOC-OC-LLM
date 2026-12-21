@@ -5,6 +5,7 @@ Converts marksheet images and gold/audited labels into standard LLaVA/ShareGPT
 conversational JSONL format for LoRA/QLoRA supervised fine-tuning (SFT).
 """
 
+import argparse
 import json
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -12,33 +13,14 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pipeline import prepare, extract, validate
 from dataset.migrate_labels import read_gold
-
-DATASET_DIR = Path("dataset")
-MANIFEST_PATH = DATASET_DIR / "manifest.json"
-GROUND_TRUTH_DIR = DATASET_DIR / "ground_truth"
-OUTPUT_DIR = Path("training/data")
-
-
-def load_ground_truth(filename: str) -> dict | None:
-    """Find and return audited ground truth JSON if available."""
-    stem = Path(filename).stem
-    candidates = [
-        GROUND_TRUTH_DIR / f"{stem}.json",
-        GROUND_TRUTH_DIR / f"{filename}.json"
-    ]
-    for c in candidates:
-        if c.exists():
-            return read_gold(c)
-    return None
-
 
 def build_conversation_entry(entry_id: str, image_rel_path: str, target_json: dict) -> dict:
     """Format single sample into multimodal conversation structure."""
     json_str = json.dumps(target_json, ensure_ascii=False, indent=2)
     return {
         "id": entry_id,
+        "source": "reviewed_annotation",
         "image": image_rel_path,
         "conversations": [
             {
@@ -66,26 +48,47 @@ def publish(splits, destination):
         Path(directory).rename(destination)
 
 
-def main():
-    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+def build_splits(dataset, labels=None):
+    manifest = json.loads((dataset / "manifest.json").read_text(encoding="utf-8"))
     records = manifest["records"]
     if not records or len(records) != manifest["total_images"]:
         raise ValueError("Incomplete manifest")
+    labels = labels or dataset / "ground_truth"
     files = {"train": "train.jsonl", "validation": "val.jsonl", "test": "test.jsonl"}
     splits = {file: [] for file in files.values()}
+    splits["needs_review.jsonl"] = []
     for rec in records:
         filename = rec["filename"]
-        image = DATASET_DIR / filename
+        image = dataset / filename
         if not image.is_file():
             raise FileNotFoundError("Missing image. No split published.")
-        target = load_ground_truth(filename)
-        if target is None:
-            sheet, _ = validate(extract(prepare(image)))
-            target = sheet.model_dump()
+        label = labels / (filename + ".json")
+        if not label.exists():
+            label = labels / (image.stem + ".json")
+        if not label.is_file():
+            if rec.get("has_ground_truth"):
+                raise FileNotFoundError("Missing expected annotation. No split published.")
+            splits["needs_review.jsonl"].append({
+                "image": str(image), "split": rec["split"], "source": "unlabeled",
+            })
+            continue
+        target = read_gold(label)
+        if not target.get("subjects") or not target.get("student_info") or not target.get("result"):
+            raise ValueError("Incomplete annotation. No split published.")
         splits[files[rec["split"]]].append(build_conversation_entry(filename, str(image), target))
-    destination = OUTPUT_DIR / uuid4().hex
-    publish(splits, destination)
-    print(f"Saved {len(records)} records to {destination}")
+    return splits
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, default=Path("dataset"))
+    parser.add_argument("--labels", type=Path)
+    parser.add_argument("--output", type=Path, default=Path("training/data") / uuid4().hex)
+    args = parser.parse_args()
+    splits = build_splits(args.dataset, args.labels)
+    publish(splits, args.output)
+    print({name: len(rows) for name, rows in splits.items()})
+    print(f"Saved local split directory {args.output}")
 
 
 if __name__ == "__main__":

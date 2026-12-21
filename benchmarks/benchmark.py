@@ -111,6 +111,8 @@ def cases(dataset, split=None):
 def load_replay(folder):
     predictions = {}
     for path in sorted(folder.glob("*.jsonl")):
+        if path.name == "needs_review.jsonl":
+            continue
         for line in path.read_text(encoding="utf-8").splitlines():
             record = json.loads(line)
             name = Path(record["image"]).name
