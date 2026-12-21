@@ -1,100 +1,180 @@
-"""
-benchmark.py — Test the VLM pipeline on all marksheet images.
-
-Runs each image through: preprocess → extract → validate
-Prints a live summary and saves detailed results to results/.
-
-Usage:
-    python benchmark.py                    # test all images in dataset/
-    python benchmark.py some_folder/       # test images in a specific folder
-"""
-
+"""Field-level evaluation. Store only counts, case numbers and timings."""
+import argparse
+from collections import Counter, defaultdict, deque
+from decimal import Decimal, InvalidOperation
 import json
+from pathlib import Path
 import sys
 import time
-from pathlib import Path
 
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline import prepare, extract, validate
 
+SUFFIXES = {".jpg", ".jpeg", ".png", ".pdf"}
+FIELDS = {
+    "": ("board", "examination"),
+    "student_info": ("name", "roll_no", "father_name", "mother_name", "school_name", "dob"),
+    "result": ("total_obtained", "maximum_marks", "percentage", "status"),
+}
+NUMERIC = {"theory", "practical", "total", "max_marks", "total_obtained", "maximum_marks"}
 
-def run(dataset_dir: str = "dataset"):
-    """Process every image and save results."""
-    dataset = Path(dataset_dir)
-    results_dir = Path("results")
-    results_dir.mkdir(exist_ok=True)
 
-    # Find all images
-    images = sorted(
-        f for f in dataset.iterdir()
-        if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".pdf")
-    )
+def norm(value):
+    return " ".join(str(value).casefold().split())
 
-    if not images:
-        print(f"No images found in {dataset_dir}/")
-        return
 
-    print(f"Found {len(images)} images in {dataset_dir}/")
-    print("=" * 60)
-
-    summary = []
-
-    for i, path in enumerate(images, 1):
-        print(f"\n[{i}/{len(images)}] {path.name}")
-
+def equal(field, actual, expected):
+    if actual is None or expected is None:
+        return actual is expected
+    if field in NUMERIC:
         try:
-            # Preprocess
-            t0 = time.time()
-            image = prepare(str(path))
-            t_pre = time.time() - t0
+            a, b = Decimal(str(actual)), Decimal(str(expected))
+            return a.is_finite() and b.is_finite() and a == b
+        except InvalidOperation:
+            return False
+    return norm(actual) == norm(expected)
 
-            # Extract via VLM
-            t0 = time.time()
-            raw = extract(image)
-            t_ext = time.time() - t0
 
-            # Validate
-            marksheet, warnings = validate(raw)
+class Scores:
+    """Count reviewed fields only. Missing expected values and surplus rows stay visible."""
 
-            # Save result
-            out_file = results_dir / f"{path.stem}.json"
-            out_file.write_text(json.dumps({
-                "source": path.name,
-                "data": marksheet.model_dump(),
-                "warnings": warnings,
-                "timing": {"preprocess": round(t_pre, 2), "extract": round(t_ext, 2)},
-            }, indent=2, ensure_ascii=False))
+    def __init__(self):
+        self.correct = Counter()
+        self.expected = Counter()
+        self.missing = self.extra = self.documents = self.exact = 0
 
-            # Print summary
-            board = marksheet.board or "?"
-            name = marksheet.student_info.name or "?"
-            n = len(marksheet.subjects)
-            print(f"  ✅ {board} | {name} | {n} subjects | {t_ext:.1f}s")
-            if warnings:
-                for w in warnings:
-                    print(f"  ⚠️  {w}")
+    def add(self, prediction, gold):
+        self.documents += 1
+        exact = prediction is not None
+        prediction = prediction if isinstance(prediction, dict) else {}
 
-            summary.append({"file": path.name, "status": "ok", "board": board,
-                            "subjects": n, "time": round(t_ext, 2)})
+        def check(prefix, key, actual, expected, present=True):
+            nonlocal exact
+            label = prefix + key
+            self.expected[label] += 1
+            matched = present and equal(key, actual, expected)
+            self.correct[label] += int(matched)
+            exact &= matched
 
-        except Exception as e:
-            print(f"  ❌ {e}")
-            summary.append({"file": path.name, "status": "error", "error": str(e)})
+        for group, fields in FIELDS.items():
+            source = prediction.get(group) if group else prediction
+            source = source if isinstance(source, dict) else {}
+            target = gold.get(group, {}) if group else gold
+            for field in fields:
+                if field in target:
+                    check(group + "." if group else "", field, source.get(field), target[field],
+                          field in source)
 
-    # Final summary
-    ok = sum(1 for s in summary if s["status"] == "ok")
-    print("\n" + "=" * 60)
-    print(f"Done: {ok}/{len(summary)} succeeded")
-    print(f"Results saved to {results_dir}/")
+        rows = defaultdict(deque)
+        subjects = prediction.get("subjects")
+        for row in subjects if isinstance(subjects, list) else []:
+            row = row if isinstance(row, dict) else {}
+            rows[norm(row.get("name"))].append(row)
+        for target in gold["subjects"]:
+            candidates = rows[norm(target["name"])]
+            row = candidates.popleft() if candidates else {}
+            self.missing += int(not row)
+            for field in ("name", "theory", "practical", "total", "max_marks", "grade"):
+                if field in target:
+                    check("subjects.", field, row.get(field), target[field], field in row)
+        extra = sum(map(len, rows.values()))
+        self.extra += extra
+        self.exact += int(exact and not extra)
 
-    # Save summary
-    (results_dir / "_summary.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False)
-    )
+    def summary(self):
+        return {
+            "reviewed_documents": self.documents,
+            "exact_documents": self.exact,
+            "missing_subjects": self.missing,
+            "extra_subjects": self.extra,
+            "fields": {
+                key: {"correct": self.correct[key], "expected": count,
+                      "ratio": self.correct[key] / count}
+                for key, count in sorted(self.expected.items())
+            },
+        }
+
+
+def cases(dataset, split=None):
+    manifest = dataset / "manifest.json"
+    if manifest.is_file():
+        records = json.loads(manifest.read_text(encoding="utf-8"))["records"]
+        return [dataset / r["filename"] for r in records if not split or r["split"] == split]
+    if split:
+        raise ValueError("Split selection requires a manifest")
+    return sorted(p for p in dataset.iterdir() if p.suffix.lower() in SUFFIXES)
+
+
+def load_replay(folder):
+    predictions = {}
+    for path in sorted(folder.glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            name = Path(record["image"]).name
+            if name in predictions:
+                raise ValueError("Duplicate image in replay")
+            predictions[name] = json.loads(record["conversations"][-1]["value"])
+    return predictions
+
+
+def evaluate(paths, label_dir, replay=None):
+    raw_scores, final_scores = Scores(), Scores()
+    details = []
+    for number, path in enumerate(paths, 1):
+        item = {"case": number, "warnings": 0}
+        details.append(item)
+        label = label_dir / (path.stem + ".json")
+        gold = json.loads(label.read_text(encoding="utf-8")) if label.exists() else None
+        item["labeled"] = gold is not None
+        raw = final = None
+        start = time.perf_counter()
+        try:
+            if not path.is_file():
+                raise FileNotFoundError
+            raw = replay[path.name] if replay is not None else extract(prepare(path))
+            sheet, warnings = validate(raw)
+            final = sheet.model_dump()
+            item.update(status="completed", warnings=len(warnings))
+        except Exception as exc:
+            # Errors can include personal information. Record only the exception type.
+            item.update(status="error", error=type(exc).__name__)
+        item["seconds"] = round(time.perf_counter() - start, 3)
+        if gold is not None:
+            raw_scores.add(raw, gold)
+            final_scores.add(final, gold)
+    return {
+        "mode": "stored target replay (not model accuracy)" if replay is not None else "live inference",
+        "requested": len(details),
+        "completed": sum(i["status"] == "completed" for i in details),
+        "with_warnings": sum(bool(i["warnings"]) for i in details),
+        "unlabeled": sum(not i["labeled"] for i in details),
+        "raw": raw_scores.summary(), "final": final_scores.summary(), "cases": details,
+    }
+
+
+def main(legacy=False):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output" if legacy else "dataset", nargs="?", type=Path,
+                        default=None if legacy else Path("dataset"))
+    parser.add_argument("--dataset" if legacy else "--output", type=Path,
+                        default=Path("dataset") if legacy else None)
+    parser.add_argument("--split", choices=["train", "validation", "test"])
+    parser.add_argument("--labels", type=Path)
+    parser.add_argument("--replay", type=Path, help="Directory of stored JSONL targets. No inference.")
+    args = parser.parse_args()
+    if not args.dataset.is_dir():
+        parser.error("Provide a local dataset directory")
+    paths = cases(args.dataset, args.split)
+    if not paths:
+        parser.error("No documents to evaluate")
+    predictions = load_replay(args.replay) if args.replay else None
+    report = evaluate(paths, args.labels or args.dataset / "ground_truth", predictions)
+    out = args.output or Path("results/benchmark.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps({key: v for key, v in report.items() if key != "cases"}, indent=2))
+    return int(report["completed"] != report["requested"])
 
 
 if __name__ == "__main__":
-    folder = sys.argv[1] if len(sys.argv) > 1 else "dataset"
-    run(folder)
+    raise SystemExit(main())
