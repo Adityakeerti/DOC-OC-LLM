@@ -33,17 +33,20 @@ TIMEOUT = float(os.environ.get("VLM_TIMEOUT", "120.0"))  # seconds
 MARKSHEET_SCHEMA = {
     "type": "object",
     "properties": {
-        "board": {"type": "string"},
-        "examination": {"type": "string"},
+        "board": {"type": ["string", "null"]},
+        "examination": {"type": ["string", "null"]},
         "student_info": {
             "type": "object",
             "properties": {
-                "name": {"type": "string"},
-                "roll_no": {"type": "string"},
+                "name": {"type": ["string", "null"]},
+                "roll_no": {"type": ["string", "null"]},
                 "father_name": {"type": ["string", "null"]},
                 "mother_name": {"type": ["string", "null"]},
                 "school_name": {"type": ["string", "null"]},
-                "dob": {"type": ["string", "null"]}
+                "dob": {"type": ["string", "null"]},
+                "enrollment_no": {"type": ["string", "null"]},
+                "unique_id": {"type": ["string", "null"]},
+                "index_no": {"type": ["string", "null"]}
             },
             "required": ["name", "roll_no", "father_name", "mother_name", "school_name", "dob"]
         },
@@ -57,7 +60,13 @@ MARKSHEET_SCHEMA = {
                     "practical": {"type": ["string", "null"]},
                     "total": {"type": ["string", "null"]},
                     "max_marks": {"type": ["string", "null"]},
-                    "grade": {"type": ["string", "null"]}
+                    "grade": {"type": ["string", "null"]},
+                    "code": {"type": ["string", "null"]},
+                    "internal_assessment": {"type": ["string", "null"]},
+                    "assessment_status": {"type": ["string", "null"]},
+                    "category": {"type": ["string", "null"]},
+                    "credits": {"type": ["string", "null"]},
+                    "term": {"type": ["string", "null"]}
                 },
                 "required": ["name", "theory", "practical", "total", "max_marks", "grade"]
             }
@@ -68,7 +77,9 @@ MARKSHEET_SCHEMA = {
                 "total_obtained": {"type": ["string", "null"]},
                 "maximum_marks": {"type": ["string", "null"]},
                 "percentage": {"type": ["string", "null"]},
-                "status": {"type": "string"}
+                "status": {"type": ["string", "null"]},
+                "cgpa": {"type": ["string", "null"]},
+                "counting_rule": {"type": ["string", "null"]}
             },
             "required": ["status"]
         }

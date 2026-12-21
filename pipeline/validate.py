@@ -43,8 +43,14 @@ class Subject(BaseModel):
     total: Optional[float] = None
     max_marks: Optional[float] = None
     grade: Optional[str] = None
+    code: Optional[str] = None
+    internal_assessment: Optional[float] = None
+    assessment_status: Optional[str] = None
+    category: Optional[str] = None
+    credits: Optional[float] = None
+    term: Optional[str] = None
 
-    @field_validator("theory", "practical", "total", "max_marks", mode="before")
+    @field_validator("theory", "practical", "internal_assessment", "credits", "total", "max_marks", mode="before")
     @classmethod
     def coerce_marks(cls, v):
         return _clean_numeric(v)
@@ -58,6 +64,9 @@ class StudentInfo(BaseModel):
     mother_name: Optional[str] = None
     school_name: Optional[str] = None
     dob: Optional[str] = None
+    enrollment_no: Optional[str] = None
+    unique_id: Optional[str] = None
+    index_no: Optional[str] = None
 
     @field_validator("name", "father_name", "mother_name", mode="before")
     @classmethod
@@ -84,6 +93,8 @@ class Result(BaseModel):
     maximum_marks: Optional[float] = None
     percentage: Optional[str] = None
     status: Optional[str] = None
+    cgpa: Optional[str] = None
+    counting_rule: Optional[str] = None
 
     @field_validator("total_obtained", "maximum_marks", mode="before")
     @classmethod
