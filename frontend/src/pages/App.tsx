@@ -196,7 +196,8 @@ export default function App() {
 
   const dataObj: any = draft ?? result?.data ?? {}
   const studentInfo = dataObj.student_info || {}
-  const resultInfo = dataObj.result || {}
+  const resultInfo = typeof dataObj.result === 'object' && dataObj.result !== null ? dataObj.result : {}
+  const status = typeof dataObj.result === 'string' ? dataObj.result : resultInfo.status
 
   const localInfo = {
     student_name: studentInfo.name || dataObj.student_name || '',
@@ -209,7 +210,7 @@ export default function App() {
     total_obtained: resultInfo.total_obtained ?? dataObj.total_obtained ?? '',
     max_marks: resultInfo.maximum_marks ?? dataObj.max_marks ?? '',
     percentage: resultInfo.percentage ?? dataObj.percentage ?? '',
-    result: resultInfo.status ?? dataObj.result ?? 'PASS',
+    result: typeof status === 'string' ? status : '',
   }
 
   const rawSubjects = dataObj.subjects || []
