@@ -1,6 +1,10 @@
 import time
 import json
 import httpx
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline import prepare, validate
 from pipeline.extract import image_to_base64, clean_json_response, SYSTEM_PROMPT
 
