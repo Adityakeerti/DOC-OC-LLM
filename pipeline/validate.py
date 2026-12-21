@@ -125,13 +125,12 @@ class Result(BaseModel):
         if not v:
             return v
         v = v.strip().upper()
-        if "PASS" in v:
-            return "PASS"
-        if "FAIL" in v:
-            return "FAIL"
-        if "COMP" in v:
-            return "COMPARTMENT"
-        return v
+        return {
+            "PASSED": "PASS", "PASS CERTIFICATE AWARDED": "PASS",
+            "FAILED": "FAIL", "NOT PASSED": "FAIL", "DID NOT PASS": "FAIL",
+            "COMP": "COMPARTMENT", "COMPT": "COMPARTMENT",
+            "QUALIFIED FOR ADMISSION TO HIGHER CLASSES": "QUALIFIED",
+        }.get(v, v or None)
 
 
 class Marksheet(BaseModel):
