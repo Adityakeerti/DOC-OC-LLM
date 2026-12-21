@@ -74,3 +74,9 @@ class ValidationTests(unittest.TestCase):
         s = sheet.subjects[0]
         self.assertEqual((s.theory, s.practical, s.total, s.max_marks), (70, 90, 160, 100))
         self.assertTrue(any("maximum" in m for m in warnings))
+
+    def test_out_of_range(self):
+        for subject in (row("X", 200, 180, 20), row("Y", 101), row("Z", 0, maximum=0)):
+            sheet, notices = read(subject)
+            self.assertIsNone(sheet.calculated)
+            self.assertTrue(any("range" in m for m in notices))
