@@ -85,3 +85,9 @@ class ValidationTests(unittest.TestCase):
         for th, pr, total in [(50, 50, None), (65, 0, 65), (0, 20, 20), (0, 0, 0)]:
             subject = read(row("IT", total, th, pr))[0].subjects[0]
             self.assertEqual((subject.theory, subject.practical), (th, pr))
+
+    def test_scores_do_not_identify_columns(self):
+        for th, pr, total in [(41, 20, 80), (75, 30, 105)]:
+            subject = read(row("X", total, th, pr, maximum=125))[0].subjects[0]
+            self.assertEqual((subject.theory, subject.practical, subject.total, subject.max_marks),
+                             (th, pr, total, 125))
