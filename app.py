@@ -22,7 +22,7 @@ if os.environ.get("SPACE_ID") or os.environ.get("SPACES_ZERO_GPU"):
 @spaces.GPU(duration=120)
 def process_marksheet_ui(file_input):
     if file_input is None:
-        return {"error": "Please select or upload a marksheet file."}
+        return {"status": "error", "error": "Please select or upload a marksheet file."}
     try:
         prepared_img = prepare(file_input)
         raw = extract(prepared_img)
@@ -32,8 +32,8 @@ def process_marksheet_ui(file_input):
             "data": validated.model_dump(),
             "warnings": warnings,
         }
-    except Exception as e:
-        return {"status": "error", "error": str(e)}
+    except Exception:
+        return {"status": "error", "error": "Could not process this marksheet. Check the file and try again."}
 
 
 with gr.Blocks(title="DOC-OC v2 Universal Marksheet Engine") as demo:

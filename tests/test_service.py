@@ -21,3 +21,17 @@ class PublicSamples(unittest.TestCase):
                         '/dataset/ground_truth/10_1.json', '/sample/ICSE_10th_sample.jpg'):
                 with self.subTest(url=url):
                     self.assertEqual(client.get(url).status_code, 404)
+
+
+class PrivateResults(unittest.TestCase):
+    def test_process_does_not_log_document_or_return_internal_errors(self):
+        from PIL import Image
+        client = TestClient(service.app)
+        with patch.object(service, 'prepare', return_value=Image.new('RGB', (32, 32))), \
+                patch.object(service, 'extract', side_effect=RuntimeError('sensitive detail')), \
+                patch('builtins.print') as printer:
+            response = client.post('/process', files={'file': ('private.png', b'image')})
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn('sensitive detail', response.text)
+        self.assertNotIn('private.png', response.text)
+        printer.assert_not_called()

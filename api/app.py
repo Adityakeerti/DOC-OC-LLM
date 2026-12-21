@@ -13,8 +13,7 @@ import base64
 import time
 import tempfile
 import json
-import re
-from datetime import datetime
+from uuid import uuid4
 from pathlib import Path
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
@@ -24,44 +23,22 @@ from fastapi.staticfiles import StaticFiles
 
 from pipeline import prepare, extract, validate
 
-LOG_FILE = Path(__file__).resolve().parent.parent / "log.txt"
+# Keep explicitly submitted batches outside both the checkout and the web roots.
+SUBMISSION_DIR = Path(os.getenv("DOC_OC_SUBMISSIONS", Path.home() / ".local/share/doc-oc/submissions"))
 
-def get_next_run_number() -> int:
-    if not LOG_FILE.exists():
-        return 1
-    try:
-        content = LOG_FILE.read_text(encoding="utf-8")
-        matches = re.findall(r"RUN-(\d+)", content)
-        if matches:
-            return max(int(m) for m in matches) + 1
-    except Exception:
-        pass
-    return 1
 
-def log_run(run_no: int, filename: str, result_dict: dict = None, warnings: list = None, timing: dict = None, error: str = None):
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    entry = "================================================================================\n"
-    entry += f"RUN-{run_no} - {now_str}\n"
-    entry += f"File: {filename}\n"
-    if error:
-        entry += f"ERROR: {error}\n"
-    else:
-        t_pre = timing.get('preprocess', 0) if timing else 0
-        t_ext = timing.get('extract', 0) if timing else 0
-        t_val = timing.get('validate', 0) if timing else 0
-        total = round(t_pre + t_ext + t_val, 2)
-        entry += f"Timing: Preprocess: {t_pre}s | Extract: {t_ext}s | Validate: {t_val}s | Total: {total}s\n"
-        if warnings:
-            entry += f"Warnings: {json.dumps(warnings)}\n"
-        entry += "JSON:\n"
-        payload_str = json.dumps(result_dict, indent=2, ensure_ascii=False)
-        entry += f"{payload_str}\n"
-    entry += "================================================================================\n\n"
-    try:
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(entry)
-    except Exception as e:
-        print(f"Failed to write to {LOG_FILE}: {e}")
+def store_batch(run_id: str, payload: dict):
+    SUBMISSION_DIR.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=SUBMISSION_DIR, mode="w", encoding="utf-8",
+                                     delete=False) as output:
+        try:
+            json.dump(payload, output, ensure_ascii=False, allow_nan=False)
+            output.flush()
+            os.fsync(output.fileno())
+            os.replace(output.name, SUBMISSION_DIR / f"{run_id}.json")
+        finally:
+            Path(output.name).unlink(missing_ok=True)
+
 
 # ── App Setup ─────────────────────────────────────────────────────────────────
 
@@ -116,7 +93,6 @@ async def process_marksheet(file: UploadFile = File(...)):
     tmp.write(contents)
     tmp.close()
 
-    run_no = get_next_run_number()
 
     try:
         # Step 1: Preprocess — load, fix orientation, resize
@@ -147,9 +123,6 @@ async def process_marksheet(file: UploadFile = File(...)):
         encoded_preview = base64.b64encode(preview_buffer.getvalue()).decode("utf-8")
         preview_data_url = f"data:image/jpeg;base64,{encoded_preview}"
 
-        # Save to log.txt
-        log_run(run_no, file.filename, result_dict=result_data, warnings=warnings, timing=timing_data)
-
         return JSONResponse(content={
             "data": result_data,
             "warnings": warnings,
@@ -157,12 +130,10 @@ async def process_marksheet(file: UploadFile = File(...)):
             "image_preview": preview_data_url,
         })
 
-    except RuntimeError as e:
-        log_run(run_no, file.filename, error=str(e))
-        raise HTTPException(status_code=502, detail=str(e))
-    except Exception as e:
-        log_run(run_no, file.filename, error=str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+    except RuntimeError:
+        raise HTTPException(status_code=502, detail="The extraction backend failed.") from None
+    except Exception:
+        raise HTTPException(status_code=500, detail="Could not process the document.") from None
     finally:
         os.unlink(tmp.name)
 
@@ -170,9 +141,12 @@ async def process_marksheet(file: UploadFile = File(...)):
 @app.post("/submit")
 async def submit_marksheets(payload: dict):
     """Save submitted student marksheet batch."""
-    run_no = get_next_run_number()
     marksheets = payload.get("marksheets", [])
-    log_run(run_no, f"BATCH-SUBMIT ({len(marksheets)} documents)", result_dict=payload)
+    run_no = uuid4().hex
+    try:
+        store_batch(run_no, payload)
+    except (OSError, ValueError):
+        raise HTTPException(status_code=503, detail="Could not save the batch.") from None
     return {"status": "success", "count": len(marksheets), "run": run_no}
 
 
