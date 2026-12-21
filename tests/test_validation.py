@@ -40,3 +40,8 @@ class ValidationTests(unittest.TestCase):
             sheet, _ = read(*(row(str(i), 90) for i in range(4)),
                             result={"total_obtained": score, "maximum_marks": 500})
             self.assertEqual((sheet.result.total_obtained, sheet.result.maximum_marks), (score, 500))
+
+    def test_grand_total_conflict(self):
+        _, notices = read(row("A", 80), row("B", 80), result={
+            "total_obtained": 130, "maximum_marks": 200, "percentage": "65%"})
+        self.assertTrue(any("grand total" in message for message in notices))
