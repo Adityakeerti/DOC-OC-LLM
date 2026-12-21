@@ -17,6 +17,7 @@ if os.environ.get("SPACE_ID") or os.environ.get("SPACES_ZERO_GPU"):
 
 from pipeline import extract, validate, prepare
 from pipeline.extract import init_inprocess_vlm
+from pipeline.preprocess import page_warnings
 
 # Preload in-process VLM at module level for ZeroGPU CUDA context registration
 if os.environ.get("VLM_BACKEND") == "transformers":
@@ -34,7 +35,7 @@ def process_marksheet_ui(file_input):
         return {
             "status": "success",
             "data": validated.model_dump(),
-            "warnings": warnings,
+            "warnings": page_warnings(prepared_img) + warnings,
         }
     except Exception:
         return {"status": "error", "error": "Could not process this marksheet. Check the file and try again."}

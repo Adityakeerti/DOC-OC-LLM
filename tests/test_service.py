@@ -78,7 +78,7 @@ class BackendReadiness(unittest.IsolatedAsyncioTestCase):
         import httpx
         started, release = threading.Event(), threading.Event()
 
-        def slow(_):
+        def slow(_, page):
             started.set()
             return {"released": release.wait(2)}
 
@@ -116,3 +116,34 @@ class InvalidUploads(unittest.TestCase):
                 with patch.object(service, 'extract', return_value=data):
                     response = client.post('/process', files={'file': ('x.png', b'x')})
                     self.assertEqual(response.status_code, 502)
+
+
+class InputLayout(unittest.TestCase):
+    def test_pdf_detection_selection_and_disclosure(self):
+        import pymupdf
+        with pymupdf.open() as doc:
+            doc.new_page()
+            doc.new_page().insert_text((50, 50), 'Example score 75')
+            doc.new_page().insert_text((50, 50), 'Another score 82')
+            data = doc.tobytes()
+        client = TestClient(service.app)
+        record = {'board': 'CBSE', 'result': {'status': 'PASS'}, 'student_info': {'name': 'Sample'},
+                  'subjects': [{'name': 'Math', 'total': 75, 'max_marks': 100}]}
+        with patch.object(service, 'extract', return_value=record) as extract:
+            for query, expected in [('', 2), ('?page=3', 3)]:
+                response = client.post('/process' + query, files={'file': ('sample.bin', data)})
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(f"page {expected} of 3", response.json()['warnings'][0])
+                self.assertEqual(extract.call_args.args[0].info['pdf_page'], expected)
+            for page in (0, 1, 4):
+                r = client.post(f'/process?page={page}', files={'file': ('sample.pdf', data)})
+                self.assertEqual(r.status_code, 422)
+            self.assertEqual(extract.call_count, 2)
+
+    def test_transparent_black_composites_on_white(self):
+        from PIL import Image
+        image = Image.new('RGBA', (10, 10), (0, 0, 0, 0))
+        image.putpixel((0, 0), (0, 0, 0, 255))
+        result = service.prepare(image)
+        self.assertEqual(result.getpixel((0, 0)), (0, 0, 0))
+        self.assertEqual(result.getpixel((1, 1)), (255, 255, 255))
