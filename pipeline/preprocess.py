@@ -1,6 +1,7 @@
 """Bounded single-page rendering and photo normalization for the marksheet pipeline."""
 
 import math
+import re
 from pathlib import Path
 from PIL import Image, ImageOps
 
@@ -43,10 +44,50 @@ def pdf_to_image(pdf_path: str, page_number: int | None = None) -> Image.Image:
             image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
             if all(low == high for low, high in image.getextrema()):
                 continue
+            # Keep optional text local. A damaged text layer must not prevent visual extraction.
+            try:
+                text = page.get_text("text", sort=True)
+            except (ValueError, RuntimeError):
+                text = ""
+            if text.strip() and len(text) <= 100_000:
+                image.info["_pdf_lines"] = tuple(" ".join(line.upper().split()) for line in text.splitlines())
             image.info["pdf_page"] = index + 1
             image.info["pdf_page_count"] = len(doc)
             return image
         raise ValueError("No visible content on the selected PDF pages")
+
+
+def evidence_warnings(lines: tuple[str, ...], record) -> list[str]:
+    """Compare untrusted PDF text with the result. Never replace scores or identity fields."""
+    if not lines:
+        return []
+    warnings = []
+    flat_text = " ".join(lines)
+    student = record.student_info
+    # An incomplete or decorative text layer may have no student details at all.
+    # Anchor name checks to an independently matching, sufficiently specific identifier.
+    roll = (student.roll_no or "").strip().upper()
+    name = " ".join((student.name or "").upper().split())
+    if len(roll) >= 6 and roll in flat_text and name and name not in flat_text:
+        warnings.append("Candidate name not confirmed by the PDF text. Check the original spelling.")
+    for index, subject in enumerate(record.subjects, start=1):
+        label = " ".join(subject.name.upper().split())
+        if not label or subject.total is None:
+            continue
+        # Only compare an unambiguous row with a matching subject label, optional code
+        # and three numeric columns consistent with a theory/practical/total layout.
+        pattern = re.compile(r"^(?:[0-9]{1,4} )?" + re.escape(label) +
+                             r" ([0-9]{1,3}) ([0-9]{1,3}) ([0-9]{1,3})(?: |$)")
+        matches = [match for line in lines if (match := pattern.match(line))]
+        if len(matches) != 1:
+            continue
+        values = tuple(map(int, matches[0].groups()))
+        if values[0] + values[1] != values[2]:
+            continue
+        actual = (subject.theory, subject.practical, subject.total)
+        if any(a is not None and a != b for a, b in zip(actual, values)):
+            warnings.append(f"Subject row {index} conflicts with the PDF text. Review its marks.")
+    return warnings
 
 
 def page_warnings(image: Image.Image) -> list[str]:
@@ -54,6 +95,8 @@ def page_warnings(image: Image.Image) -> list[str]:
     if count > 1:
         return [f"Only PDF page {image.info['pdf_page']} of {count} was read. "
                 "Review other pages separately before using the result."]
+    if not image.info.get("pdf_page") and max(image.size) < 900:
+        return ["Low-resolution image. Check small print, identifiers and marks against the original."]
     return []
 
 
