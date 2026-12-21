@@ -614,30 +614,44 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     board_text = ((marksheet.board or "") + " " + (marksheet.examination or "")).upper()
     is_karnataka = "KARNATAKA" in board_text
 
-    academic_subjs = [
-        s for s in marksheet.subjects
-        if s.total is not None
-        and "INTERNAL ASSESSMENT" not in s.name.upper()
-        and "SUPW" not in s.name.upper()
-    ]
-
+    rule = re.sub(r"[-_\s]+", " ", marksheet.result.counting_rule or "").lower().strip()
+    best_five = bool(re.fullmatch(r"best (?:of )?(?:5|five)(?: subjects)?", rule))
+    if rule and not best_five and rule not in {"all", "all subjects", "compulsory", "main"}:
+        return ["Unrecognized counting rule. Verify the aggregate manually."]
+    academic_subjs = []
+    for subject in marksheet.subjects:
+        category = (subject.category or "").strip().lower()
+        if category in {"non-academic", "co-scholastic", "internal assessment", "grade only"}:
+            continue
+        if category in {"additional", "additional subject", "optional"} and not best_five and rule not in {"all", "all subjects"}:
+            warnings.append(f"{subject.name} excluded from the arithmetic check. Verify optional subject rules.")
+            continue
+        if subject.total is None:
+            return warnings + ["Incomplete or grade-only rows. Verify the aggregate manually."]
+        academic_subjs.append(subject)
     if not academic_subjs:
         return warnings
-
+    basis = "sum of included rows"
+    if best_five:
+        if len(academic_subjs) < 5 or len({s.max_marks for s in academic_subjs}) > 1:
+            return ["Best five needs at least five comparable subjects. Check maxima and missing rows."]
+        academic_subjs = sorted(academic_subjs, key=lambda s: s.total, reverse=True)[:5]
+        basis = "best five by total"
     sum_obtained = sum(s.total for s in academic_subjs)
+    sum_max = None
     if is_karnataka:
         sum_max = 625.0
-    else:
-        sum_max = sum(s.max_marks or 100.0 for s in academic_subjs)
+    elif all(s.max_marks is not None for s in academic_subjs):
+        sum_max = sum(s.max_marks for s in academic_subjs)
 
     curr_total = marksheet.result.total_obtained
     if curr_total is not None and abs(curr_total - sum_obtained) > 1e-6:
         warnings.append(f"Printed grand total {curr_total:g} differs from the subject sum {sum_obtained:g}. Review counting rules and rows.")
-    if marksheet.result.maximum_marks is not None and marksheet.result.maximum_marks != sum_max:
+    if sum_max is not None and marksheet.result.maximum_marks is not None and marksheet.result.maximum_marks != sum_max:
         warnings.append("Printed maximum differs from the sum of subject maxima.")
 
     marksheet.calculated = Calculation(
-        basis="sum of numeric rows", total_obtained=sum_obtained, maximum_marks=sum_max,
+        basis=basis, total_obtained=sum_obtained, maximum_marks=sum_max,
         percentage=f"{round(sum_obtained * 100 / sum_max, 2)}%" if sum_max and sum_obtained <= sum_max else None,
     )
     return warnings

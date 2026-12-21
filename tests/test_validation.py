@@ -59,3 +59,12 @@ class ValidationTests(unittest.TestCase):
         self.assertIsNone(sheet.result.maximum_marks)
         self.assertIsNone(sheet.result.percentage)
         self.assertEqual(sheet.calculated.total_obtained, 81)
+
+    def test_counting_rule(self):
+        rows = [row(str(i), mark) for i, mark in enumerate([73, 69, 72, 77, 66, 87])]
+        sheet, _ = read(*rows, result={"counting_rule": "BEST FIVE"})
+        self.assertEqual((sheet.calculated.total_obtained, sheet.calculated.maximum_marks), (378, 500))
+        rows[-1]["category"] = "additional"
+        self.assertEqual(read(*rows)[0].calculated.total_obtained, 357)
+        self.assertIsNone(read(*rows, result={"counting_rule": "weighted"})[0].calculated)
+        self.assertIsNone(read(row("X", 33, maximum=None))[0].calculated.percentage)
