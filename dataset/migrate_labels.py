@@ -71,6 +71,10 @@ def migrate(stem, data):
 def read_gold(path):
     payload = path.read_bytes()
     data = json.loads(payload)
+    if not isinstance(data, dict) or data.get("source", "reviewed_annotation") not in {
+        "reviewed_annotation", "GOLD_GROUND_TRUTH"
+    }:
+        raise ValueError("Expected a reviewed annotation in the private gold directory")
     if sha256(payload).hexdigest() == LEGACY.get(path.stem):
         return migrate(path.stem, data)
     return data
