@@ -34,3 +34,9 @@ class ValidationTests(unittest.TestCase):
             sheet, _ = read(row("A", 0), row("B", score))
             self.assertEqual(sheet.result.maximum_marks, 200)
             self.assertEqual(sheet.result.percentage, f"{score / 2}%")
+
+    def test_missing_subject_preserves_printed_aggregate(self):
+        for score in (359, 450):
+            sheet, _ = read(*(row(str(i), 90) for i in range(4)),
+                            result={"total_obtained": score, "maximum_marks": 500})
+            self.assertEqual((sheet.result.total_obtained, sheet.result.maximum_marks), (score, 500))
