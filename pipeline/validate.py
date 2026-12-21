@@ -123,6 +123,14 @@ class Result(BaseModel):
         }.get(v, v or None)
 
 
+class Calculation(BaseModel):
+    """A separate arithmetic check, never a claim about the official score."""
+    basis: str
+    total_obtained: float
+    maximum_marks: Optional[float] = None
+    percentage: Optional[str] = None
+
+
 class Marksheet(BaseModel):
     """Complete marksheet extraction — the final output schema."""
     board: Optional[str] = None
@@ -130,6 +138,7 @@ class Marksheet(BaseModel):
     student_info: StudentInfo = StudentInfo()
     subjects: list[Subject] = []
     result: Result = Result()
+    calculated: Optional[Calculation] = None
 
 
 # ── ICSE Sub-Paper & Grade Reconciliation ──────────────────────────────────
@@ -599,8 +608,7 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
 
 def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     """
-    If total_obtained, maximum_marks, or percentage are missing or partial,
-    reconcile them automatically from the validated subject list.
+    Cross-check printed results without filling in absent fields.
     """
     warnings = []
     board_text = ((marksheet.board or "") + " " + (marksheet.examination or "")).upper()
@@ -628,12 +636,10 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     if marksheet.result.maximum_marks is not None and marksheet.result.maximum_marks != sum_max:
         warnings.append("Printed maximum differs from the sum of subject maxima.")
 
-    # Missing rows do not invalidate printed results.
-    if curr_total is None:
-        marksheet.result.total_obtained = sum_obtained
-    if marksheet.result.maximum_marks is None:
-        marksheet.result.maximum_marks = sum_max
-
+    marksheet.calculated = Calculation(
+        basis="sum of numeric rows", total_obtained=sum_obtained, maximum_marks=sum_max,
+        percentage=f"{round(sum_obtained * 100 / sum_max, 2)}%" if sum_max and sum_obtained <= sum_max else None,
+    )
     return warnings
 
 
@@ -652,8 +658,6 @@ def verify_result(result: Result) -> list[str]:
             result.percentage = match[1] + "%"
             if maximum and obtained is not None and abs(value - obtained * 100 / maximum) > 0.01:
                 warnings.append("Percentage disagrees with the printed overall marks.")
-    elif maximum and obtained is not None and 0 <= obtained <= maximum:
-        result.percentage = f"{round(obtained * 100 / maximum, 2)}%"
     return warnings
 
 
@@ -671,6 +675,7 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
     """
     # Pydantic handles type coercion, missing fields, and structure validation
     marksheet = Marksheet.model_validate(raw_data)
+    marksheet.calculated = None
 
     # Step 1: Reconcile board identity if institutional location conflicts
     board_warnings = reconcile_board_identity(marksheet)
