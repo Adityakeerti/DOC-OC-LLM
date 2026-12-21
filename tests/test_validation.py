@@ -21,3 +21,10 @@ class ValidationTests(unittest.TestCase):
                 sheet, warnings = read(*ordered, result={"total_obtained": 110 + diff})
                 self.assertEqual({s.name: s.total for s in sheet.subjects}, {"A": 50, "B": 60})
                 self.assertTrue(warnings)
+
+    def test_status_uses_whole_phrases(self):
+        for value, expected in (("NOT PASSED", "FAIL"), ("PASSED", "PASS"),
+                                ("COMPLETE", "COMPLETE"), ("NOT QUALIFIED", "NOT QUALIFIED"),
+                                ("COMP", "COMPARTMENT"), (None, None)):
+            self.assertEqual(read(row("X", 5), result={"status": value})[0].result.status,
+                             expected)
