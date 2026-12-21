@@ -322,24 +322,6 @@ def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
 
 # ── Arithmetic Checks ─────────────────────────────────────────────────────────
 
-def parse_numeric_grade(grade_str: Optional[str]) -> Optional[float]:
-    """Extract numeric marks if grade column contains actual marks (e.g. '93', '118'), not letter grades ('A1', 'B')."""
-    if not grade_str:
-        return None
-    s = str(grade_str).strip()
-    # Letter grades or status words are not marks
-    if re.match(r"^[A-Ga-gOoSs][1-9]?\+?$", s) or s.upper() in ["PASS", "FAIL", "DISTINCTION", "FIRST", "SECOND", "THIRD", "COMP", "QUALIFIED"]:
-        return None
-    cleaned = re.sub(r"[^0-9.]", "", s)
-    try:
-        val = float(cleaned) if cleaned else None
-        if val is not None and val > 10.0:  # Valid marks obtained
-            return val
-    except ValueError:
-        pass
-    return None
-
-
 def check_arithmetic(marksheet: Marksheet) -> list[str]:
     """
     Verify that theory + practical = total for each subject.
@@ -407,26 +389,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
                     subj.practical = None
                 subj.max_marks = 100.0
                 warnings.append(f"{subj.name}: Corrected inflated total to score {subj.total}")
-
-        # 2-Column shift detection (Single-Score / State Boards: Max marks in Theory, Min pass in Practical)
-        min_pass_thresholds = [30.0, 33.0, 35.0, 36.0, 40.0, 44.0, 45.0]
-        max_marks_standards = [75.0, 100.0, 125.0, 150.0, 200.0]
-        if subj.theory in max_marks_standards and subj.practical in min_pass_thresholds:
-            grade_num = parse_numeric_grade(subj.grade)
-            subj.max_marks = subj.theory
-            subj.theory = None
-            subj.practical = None
-            if subj.total is not None and subj.total <= subj.max_marks and subj.total not in max_marks_standards:
-                warnings.append(
-                    f"{subj.name}: Stripped Max/Min pass marks from Theory/Practical (Total={subj.total}, Max={subj.max_marks})"
-                )
-            elif grade_num is not None:
-                subj.total = grade_num
-                subj.grade = None
-                warnings.append(
-                    f"{subj.name}: Corrected column-shift (Max={subj.max_marks} -> Total={subj.total})"
-                )
-            continue
 
         # Single-Score Board: If Total was filled with 100 (Max Marks) and Theory has the actual score
         if (is_haryana or is_karnataka) and subj.total in [100.0, 125.0] and subj.theory is not None and subj.theory < subj.total:
@@ -506,13 +468,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
                 warnings.append(
                     f"{subj.name}: Corrected OCR total digit slip from {old_total} to {expected} "
                     f"({subj.theory} + {subj.practical})"
-                )
-            elif subj.total is not None and subj.practical is not None and subj.total > subj.practical and subj.theory in [41.0, 86.0, 87.0, 184.0, 165.0, 122.0, 101.0, 2.0, 3.0, 4.0, 5.0]:
-                old_theory = subj.theory
-                subj.theory = round(subj.total - subj.practical, 2)
-                warnings.append(
-                    f"{subj.name}: Corrected Theory from subject code ({old_theory}) to {subj.theory} "
-                    f"(Total {subj.total} - Practical {subj.practical})"
                 )
             else:
                 warnings.append(
