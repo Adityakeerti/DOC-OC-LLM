@@ -21,7 +21,7 @@ import json
 from uuid import uuid4
 from pathlib import Path
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from fastapi.responses import JSONResponse, FileResponse
@@ -29,7 +29,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from pipeline import Marksheet, prepare, extract, validate
-from pipeline.preprocess import MAX_FILE_BYTES, InputTooLarge, UnsupportedFile
+from pipeline.preprocess import MAX_FILE_BYTES, InputTooLarge, UnsupportedFile, page_warnings
 
 # Keep explicitly submitted batches outside both the checkout and the web roots.
 SUBMISSION_DIR = Path(os.getenv("DOC_OC_SUBMISSIONS", Path.home() / ".local/share/doc-oc/submissions"))
@@ -128,16 +128,19 @@ inference_slots = anyio.CapacityLimiter(1)
 
 
 @app.post("/process")
-async def process_marksheet(file: UploadFile = File(...)):
+async def process_marksheet(
+    file: UploadFile = File(...),
+    page: int | None = Query(None, ge=1, description="1-based PDF page. By default, select the first nonblank page among the first three."),
+):
     """
     Upload a marksheet (JPG, PNG, or PDF) and get extracted data.
 
     Returns JSON with: data, warnings, timing
     """
-    return await anyio.to_thread.run_sync(_process, file, limiter=inference_slots)
+    return await anyio.to_thread.run_sync(_process, file, page, limiter=inference_slots)
 
 
-def _process(file: UploadFile):
+def _process(file: UploadFile, page: int | None):
     if file.content_type not in (None, "application/octet-stream", "application/pdf",
                                  "image/png", "image/jpeg", "image/webp"):
         raise HTTPException(status_code=415, detail="Upload a JPEG, PNG, WebP or PDF.")
@@ -150,11 +153,10 @@ def _process(file: UploadFile):
             raise InputTooLarge
         if not contents:
             raise ValueError("Empty document")
-        suffix = ".pdf" if (file.filename or "").lower().endswith(".pdf") else ".img"
-        with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
+        with tempfile.NamedTemporaryFile() as tmp:
             tmp.write(contents)
             tmp.flush()
-            image = prepare(tmp.name)
+            image = prepare(tmp.name, page_number=page)
     except InputTooLarge:
         raise HTTPException(status_code=413, detail="File or dimensions too large.") from None
     except UnsupportedFile:
@@ -189,7 +191,7 @@ def _process(file: UploadFile):
 
         return JSONResponse(content={
             "data": result_data,
-            "warnings": warnings,
+            "warnings": page_warnings(image) + warnings,
             "timing": timing_data,
             "image_preview": preview_data_url,
         })
