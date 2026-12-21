@@ -531,35 +531,8 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
             subj.practical = None
             warnings.append(f"{subj.name}: Practical reset to null because Theory equals Total ({subj.total})")
 
-        # Self-healing: subject total cannot exceed max marks
-        max_limit = subj.max_marks or 100.0
-        if subj.total is not None and subj.total > max_limit:
-            if subj.theory is not None and subj.theory <= max_limit and subj.practical is not None and subj.theory + subj.practical == subj.total:
-                subj.max_marks = max(max_limit, subj.total)
-            elif subj.theory is not None and subj.theory <= max_limit:
-                subj.total = subj.theory
-                subj.practical = None
-                warnings.append(f"{subj.name}: Total exceeded {max_limit}; reset to Theory {subj.theory}")
-
-        # Self-healing: Theory + Practical cannot exceed max marks
-        if subj.theory is not None and subj.practical is not None:
-            if (subj.theory + subj.practical) > max_limit:
-                if subj.total is not None and subj.total <= max_limit and subj.total >= subj.practical:
-                    old_theory = subj.theory
-                    subj.theory = round(subj.total - subj.practical, 2)
-                    warnings.append(
-                        f"{subj.name}: Theory ({old_theory}) + Practical ({subj.practical}) exceeded {max_limit}; "
-                        f"reconciled Theory to {subj.theory} from Total ({subj.total})"
-                    )
-                else:
-                    old_prac = subj.practical
-                    subj.practical = None
-                    if subj.total is None or subj.total > max_limit:
-                        subj.total = subj.theory
-                    warnings.append(
-                        f"{subj.name}: Practical reset to null because Theory ({subj.theory}) + "
-                        f"Practical ({old_prac}) exceeds max marks {max_limit}"
-                    )
+        if subj.total is not None and subj.max_marks is not None and subj.total > subj.max_marks:
+            warnings.append(f"{subj.name}: total exceeds the printed maximum.")
 
         if subj.theory is None or subj.practical is None or subj.total is None:
             continue
