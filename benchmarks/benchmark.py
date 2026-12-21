@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 import time
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline import prepare, extract, validate
@@ -120,10 +121,13 @@ def load_replay(folder):
 def evaluate(paths, label_dir, replay=None):
     raw_scores, final_scores = Scores(), Scores()
     details = []
+    stems = Counter(p.stem for p in paths)
     for number, path in enumerate(paths, 1):
         item = {"case": number, "warnings": 0}
         details.append(item)
-        label = label_dir / (path.stem + ".json")
+        label = label_dir / (path.name + ".json")
+        if not label.exists() and stems[path.stem] == 1:
+            label = label_dir / (path.stem + ".json")
         gold = json.loads(label.read_text(encoding="utf-8")) if label.exists() else None
         item["labeled"] = gold is not None
         raw = final = None
@@ -167,11 +171,15 @@ def main(legacy=False):
     paths = cases(args.dataset, args.split)
     if not paths:
         parser.error("No documents to evaluate")
+    out = args.output or Path("results") / f"benchmark-{uuid4().hex}.json"
+    if out.exists():
+        parser.error("Report exists. Choose a new output path.")
     predictions = load_replay(args.replay) if args.replay else None
     report = evaluate(paths, args.labels or args.dataset / "ground_truth", predictions)
-    out = args.output or Path("results/benchmark.json")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    with out.open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2)
+    print(f"Report saved to {out}", file=sys.stderr)
     print(json.dumps({key: v for key, v in report.items() if key != "cases"}, indent=2))
     return int(report["completed"] != report["requested"])
 

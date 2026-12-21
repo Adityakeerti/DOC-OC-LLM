@@ -6,6 +6,8 @@ conversational JSONL format for LoRA/QLoRA supervised fine-tuning (SFT).
 """
 
 import json
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 from pathlib import Path
 import sys
 
@@ -51,68 +53,39 @@ def build_conversation_entry(entry_id: str, image_rel_path: str, target_json: di
     }
 
 
+def publish(splits, destination):
+    """Publish the complete run by renaming a private sibling directory."""
+    if destination.exists():
+        raise FileExistsError("Choose a new output directory to preserve earlier runs")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent) as directory:
+        for name, entries in splits.items():
+            with (Path(directory) / name).open("x", encoding="utf-8") as stream:
+                for item in entries:
+                    stream.write(json.dumps(item, ensure_ascii=False) + "\n")
+        Path(directory).rename(destination)
+
+
 def main():
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    with open(MANIFEST_PATH, "r", encoding="utf-8") as f:
-        manifest = json.load(f)
-
-    train_entries = []
-    val_entries = []
-    test_entries = []
-
-    print(f"Loaded manifest with {len(manifest['records'])} records.")
-
-    for rec in manifest["records"]:
-        fname = rec["filename"]
-        split = rec.get("split", "train")
-        img_path = DATASET_DIR / fname
-
-        if not img_path.exists():
-            print(f"⚠️ Image not found: {img_path}, skipping.")
-            continue
-
-        gt = load_ground_truth(fname)
-
-        if gt is not None:
-            target_data = gt
-            source = "GOLD_GROUND_TRUTH"
-        else:
-            print(f"Processing pseudo-label for {fname} via Phase 1 engine...")
-            try:
-                img = prepare(str(img_path))
-                raw = extract(img)
-                marksheet, _ = validate(raw)
-                target_data = marksheet.model_dump()
-                source = "VLM_PSEUDO_LABEL"
-            except Exception as e:
-                print(f"❌ Failed to extract {fname}: {e}, skipping.")
-                continue
-
-        entry = build_conversation_entry(
-            entry_id=Path(fname).stem,
-            image_rel_path=str(img_path),
-            target_json=target_data
-        )
-
-        if split == "test":
-            test_entries.append(entry)
-        elif split == "validation":
-            val_entries.append(entry)
-        else:
-            train_entries.append(entry)
-
-        print(f"  [{source}] {fname} -> {split} split")
-
-    # Write splits
-    for name, entries in [("train.jsonl", train_entries), ("val.jsonl", val_entries), ("test.jsonl", test_entries)]:
-        out_path = OUTPUT_DIR / name
-        with open(out_path, "w", encoding="utf-8") as f:
-            for item in entries:
-                f.write(json.dumps(item, ensure_ascii=False) + "\n")
-        print(f"✅ Saved {len(entries)} samples to {out_path}")
-
-    print("\nDataset preparation complete!")
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    records = manifest["records"]
+    if not records or len(records) != manifest["total_images"]:
+        raise ValueError("Incomplete manifest")
+    files = {"train": "train.jsonl", "validation": "val.jsonl", "test": "test.jsonl"}
+    splits = {file: [] for file in files.values()}
+    for rec in records:
+        filename = rec["filename"]
+        image = DATASET_DIR / filename
+        if not image.is_file():
+            raise FileNotFoundError("Missing image. No split published.")
+        target = load_ground_truth(filename)
+        if target is None:
+            sheet, _ = validate(extract(prepare(image)))
+            target = sheet.model_dump()
+        splits[files[rec["split"]]].append(build_conversation_entry(filename, str(image), target))
+    destination = OUTPUT_DIR / uuid4().hex
+    publish(splits, destination)
+    print(f"Saved {len(records)} records to {destination}")
 
 
 if __name__ == "__main__":
