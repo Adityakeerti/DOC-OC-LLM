@@ -69,6 +69,8 @@ async function main() {
     await render(sample, [])
     assert.equal(await meta.nth(7).innerText(), '81%')
     assert.match(await page.locator('body').innerText(), /Math.*30.*20.*81/)
+    assert.equal(await page.locator('.strip, .doc-overlay-svg').count(), 0)
+    assert.doesNotMatch(await page.locator('body').innerText(), /GBNF Constrained|Schema Enforced|0.00s/)
     await page.getByText('Edit Fields', {exact: true}).click()
     await page.locator('.metadata-grid input').first().fill('Corrected')
     const total = page.locator('tbody tr input').nth(3)

@@ -9,22 +9,6 @@ const API_BASE =
     ? `http://${window.location.hostname}:8000`
     : (import.meta as any).env?.VITE_API_BASE || window.location.origin;
 
-export type PipelineStep = {
-  step: string
-  status: 'idle' | 'running' | 'done' | 'error'
-  label: string
-  detail?: string
-}
-
-const INITIAL_STEPS: PipelineStep[] = [
-  { step: 'preprocess', status: 'idle', label: '1. High-Fidelity Vector Preprocessing', detail: 'PyMuPDF 2.5× rasterization & Lanczos scaling' },
-  { step: 'gpu_offload', status: 'idle', label: '2. Gemma-4-E2B Context Allocation', detail: 'VLM context allocation & inference execution' },
-  { step: 'reasoning_opt', status: 'idle', label: '3. Direct Token Generation', detail: 'Bypassing conversational thinking tokens for lower latency' },
-  { step: 'gbnf_grammar', status: 'idle', label: '4. C++ GBNF Logit Grammar Masking', detail: 'Logit-level sampling enforcing RFC 8259 syntax' },
-  { step: 'spatial_ground', status: 'idle', label: '5. Multi-Board Spatial Layout Grounding', detail: 'Spatial disambiguation of candidate and guardian fields' },
-  { step: 'self_healing', status: 'idle', label: '6. Self-Healing Arithmetic Parity', detail: 'Automated parity reconciliation of Theory and Practical marks' },
-]
-
 export default function App() {
   const [currentPage, setCurrentPage] = useState<'overview' | 'workspace' | 'pipeline' | 'developer'>('overview')
   const [uploadCount, setUploadCount] = useState<number>(0)
@@ -38,7 +22,6 @@ export default function App() {
   // Keep the original response immutable while the table and export share one draft.
   const [draft, setDraft] = useState<ExtractionResult['data'] | null>(null)
   const [marksEdited, setMarksEdited] = useState(false)
-  const [pipelineSteps, setPipelineSteps] = useState<PipelineStep[]>(INITIAL_STEPS)
   const [elapsedTime, setElapsedTime] = useState<number>(0)
 
   useEffect(() => {
@@ -75,19 +58,6 @@ export default function App() {
     setError(null)
     setResult(null)
     setEditable(false)
-
-    // Reset steps to initial
-    setPipelineSteps(INITIAL_STEPS.map(s => ({ ...s, status: 'idle' })))
-
-    // Progression timer for realistic visual feedback of the 6 v2 stages
-    const stepIntervals = [
-      setTimeout(() => setPipelineSteps(prev => prev.map((s, idx) => idx === 0 ? { ...s, status: 'running' } : s)), 50),
-      setTimeout(() => setPipelineSteps(prev => prev.map((s, idx) => idx === 0 ? { ...s, status: 'done' } : idx === 1 ? { ...s, status: 'running' } : s)), 600),
-      setTimeout(() => setPipelineSteps(prev => prev.map((s, idx) => idx <= 1 ? { ...s, status: 'done' } : idx === 2 ? { ...s, status: 'running' } : s)), 1500),
-      setTimeout(() => setPipelineSteps(prev => prev.map((s, idx) => idx <= 2 ? { ...s, status: 'done' } : idx === 3 ? { ...s, status: 'running' } : s)), 2800),
-      setTimeout(() => setPipelineSteps(prev => prev.map((s, idx) => idx <= 3 ? { ...s, status: 'done' } : idx === 4 ? { ...s, status: 'running' } : s)), 4200),
-      setTimeout(() => setPipelineSteps(prev => prev.map((s, idx) => idx <= 4 ? { ...s, status: 'done' } : idx === 5 ? { ...s, status: 'running' } : s)), 5600),
-    ]
 
     try {
       let resJson: ExtractionResult
@@ -139,18 +109,13 @@ export default function App() {
         setPreviewUrl(resJson.image_preview)
       }
 
-      // Mark all steps done
-      setPipelineSteps(prev => prev.map(s => ({ ...s, status: 'done' })))
-
       setDraft(null)
       setMarksEdited(false)
       setResult(resJson)
       setUploadCount(prev => prev + 1)
     } catch (err: any) {
-      setPipelineSteps(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'error' } : s))
       setError(err?.message || 'Failed to connect to DOC-OC v2 backend. Is llama-server and FastAPI running?')
     } finally {
-      stepIntervals.forEach(clearTimeout)
       setLoading(false)
     }
   }
@@ -346,7 +311,7 @@ export default function App() {
             error={error}
             result={result && draft ? { ...result, data: draft } : result}
             marksEdited={marksEdited}
-            detectedBoard={localInfo.board_name || 'AUTHENTICATED BOARD'}
+            detectedBoard={localInfo.board_name}
             editable={editable}
             setEditable={setEditable}
             localSubjects={localSubjects}
@@ -358,7 +323,6 @@ export default function App() {
             onFileChange={onFileChange}
             handleCellChange={handleCellChange}
             handleInfoChange={handleInfoChange}
-            pipelineSteps={pipelineSteps}
             elapsedTime={elapsedTime}
           />
         )}
