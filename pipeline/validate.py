@@ -633,8 +633,10 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
         sum_max = sum(s.max_marks or 100.0 for s in academic_subjs)
 
     curr_total = marksheet.result.total_obtained
-    if curr_total is not None and curr_total - sum_obtained in (5, 10, 20):
-        warnings.append("Grand total differs from the row sum. Review the printed scores.")
+    if curr_total is not None and abs(curr_total - sum_obtained) > 1e-6:
+        warnings.append(f"Printed grand total {curr_total:g} differs from the subject sum {sum_obtained:g}. Review counting rules and rows.")
+    if marksheet.result.maximum_marks is not None and marksheet.result.maximum_marks != sum_max:
+        warnings.append("Printed maximum differs from the sum of subject maxima.")
 
     # Missing rows do not invalidate printed results.
     if curr_total is None:
