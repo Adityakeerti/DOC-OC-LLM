@@ -28,3 +28,9 @@ class ValidationTests(unittest.TestCase):
                                 ("COMP", "COMPARTMENT"), (None, None)):
             self.assertEqual(read(row("X", 5), result={"status": value})[0].result.status,
                              expected)
+
+    def test_zero_counts_towards_maximum(self):
+        for score in (80, 0):
+            sheet, _ = read(row("A", 0), row("B", score))
+            self.assertEqual(sheet.result.maximum_marks, 200)
+            self.assertEqual(sheet.result.percentage, f"{score / 2}%")
