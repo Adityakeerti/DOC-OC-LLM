@@ -35,3 +35,27 @@ class PrivateResults(unittest.TestCase):
         self.assertNotIn('sensitive detail', response.text)
         self.assertNotIn('private.png', response.text)
         printer.assert_not_called()
+
+
+class BatchSubmission(unittest.TestCase):
+    def test_saved_receipt_requires_valid_record_and_successful_storage(self):
+        import json
+        client = TestClient(service.app)
+        record = {'student_info': {'name': 'Example'}, 'subjects': [{'name': 'Math', 'total': 75}]}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(service, 'SUBMISSION_DIR', Path(tmp)):
+            for invalid in ([], [{}], 'secret', [record, {}]):
+                response = client.post('/submit', json={'marksheets': invalid})
+                self.assertEqual(response.status_code, 422)
+                self.assertNotIn('secret', response.text)
+            self.assertFalse(list(Path(tmp).iterdir()))
+            with patch.object(service.os, 'replace', side_effect=OSError('failed')):
+                response = client.post('/submit', json={'marksheets': [record]})
+                self.assertEqual(response.status_code, 503)
+            self.assertFalse(list(Path(tmp).iterdir()))
+            for _ in range(2):
+                response = client.post('/submit', json={'marksheets': [record]})
+                self.assertEqual(response.status_code, 200)
+                saved = Path(tmp) / (response.json()['run'] + '.json')
+                self.assertEqual(json.loads(saved.read_text())['marksheets'], [record])
+                self.assertEqual(saved.stat().st_mode & 0o077, 0)
+            self.assertEqual(len(list(Path(tmp).iterdir())), 2)
