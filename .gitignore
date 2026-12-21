@@ -41,3 +41,17 @@ frontend/node_modules/
 # Local raw datasets (prevent large binary commits)
 MainDataset/
 TestSamples/
+
+# Keep student files, annotations and model output local.
+/dataset/*/
+!/dataset/scripts/
+/dataset/*.jpg
+/dataset/*.jpeg
+/dataset/*.png
+/dataset/*.pdf
+/results/
+/training/data/
+/frontend/dist/
+/frontend/public/dataset/*
+!/frontend/public/dataset/demo-cbse.png
+!/frontend/public/dataset/demo-state.png

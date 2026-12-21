@@ -77,19 +77,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount dataset folder for sample previews
-dataset_dir = Path(__file__).resolve().parent.parent / "dataset"
-if dataset_dir.exists():
-    app.mount("/dataset", StaticFiles(directory=str(dataset_dir)), name="dataset")
+# Never mount the local dataset or its annotation directory.
+SAMPLE_DIR = Path(__file__).resolve().parents[1] / "frontend" / "public" / "dataset"
+SAMPLES = {
+    "demo-cbse.png": ("Synthetic CBSE marksheet", "CBSE"),
+    "demo-state.png": ("Synthetic state marksheet", "State"),
+}
+
+
+@app.get("/dataset/{filename}")
+async def sample_document(filename: str):
+    if filename not in SAMPLES:
+        raise HTTPException(status_code=404)
+    path = SAMPLE_DIR / filename
+    if not path.is_file() or path.is_symlink():
+        raise HTTPException(status_code=404)
+    return FileResponse(path, media_type="image/png")
+
 
 frontend_assets = Path(__file__).resolve().parent.parent / "frontend" / "dist" / "assets"
 if frontend_assets.exists():
     app.mount("/assets", StaticFiles(directory=str(frontend_assets)), name="frontend_assets")
-
-frontend_sample = Path(__file__).resolve().parent.parent / "frontend" / "dist" / "sample"
-if frontend_sample.exists():
-    app.mount("/sample", StaticFiles(directory=str(frontend_sample)), name="frontend_sample")
-
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
@@ -170,16 +178,11 @@ async def submit_marksheets(payload: dict):
 
 @app.get("/samples")
 async def list_samples():
-    """List preloaded multi-board sample documents."""
+    """List installed synthetic samples only."""
     return [
-        {"name": "CBSE 10th Standard", "board": "CBSE", "file": "cbse_border_1.png", "url": "/dataset/cbse_border_1.png"},
-        {"name": "CBSE 12th Senior Secondary", "board": "CBSE", "file": "12_3.jpg", "url": "/dataset/12_3.jpg"},
-        {"name": "ICSE 10th Certificate", "board": "ICSE", "file": "icse_green.png", "url": "/dataset/icse_green.png"},
-        {"name": "ISC 12th Certificate", "board": "CISCE", "file": "10_1.jpg", "url": "/dataset/10_1.jpg"},
-        {"name": "UP Board 10th (UPMSP Pink)", "board": "UPMSP", "file": "up_board_10th.png", "url": "/dataset/up_board_10th.png"},
-        {"name": "BSEH Haryana 10th (Green)", "board": "BSEH", "file": "haryana_10th.png", "url": "/dataset/haryana_10th.png"},
-        {"name": "BSEH Haryana 12th", "board": "BSEH", "file": "haryana_12th.png", "url": "/dataset/haryana_12th.png"},
-        {"name": "UBSE Uttarakhand 10th", "board": "UBSE", "file": "state_sample_ms7.jpg", "url": "/dataset/state_sample_ms7.jpg"},
+        {"name": label, "board": board, "file": name, "url": f"/dataset/{name}"}
+        for name, (label, board) in SAMPLES.items()
+        if (SAMPLE_DIR / name).is_file() and not (SAMPLE_DIR / name).is_symlink()
     ]
 
 

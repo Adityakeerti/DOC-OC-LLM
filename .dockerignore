@@ -1,0 +1,12 @@
+.git
+.venv
+**/node_modules
+**/dist
+**/.env*
+MainDataset
+TestSamples
+dataset
+log.txt
+results
+training/data
+**/__pycache__

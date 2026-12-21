@@ -67,14 +67,8 @@ interface WorkspaceProps {
 }
 
 const PRELOADED_SAMPLES = [
-  { name: 'CBSE Class X', board: 'CBSE', file: 'cbse_border_1.png', tag: 'CBSE-10TH.PNG' },
-  { name: 'CBSE Class XII', board: 'CBSE', file: '12_3.jpg', tag: 'CBSE-12TH.JPG' },
-  { name: 'ICSE Class X', board: 'ICSE', file: 'icse_green.png', tag: 'ICSE-10TH.PNG' },
-  { name: 'ISC Class XII', board: 'CISCE', file: '10_1.jpg', tag: 'ISC-12TH.JPG' },
-  { name: 'UP Board Class X', board: 'UPMSP', file: 'up_board_10th.png', tag: 'UP-PINK.PNG' },
-  { name: 'BSEH Haryana X', board: 'BSEH', file: 'haryana_10th.png', tag: 'BSEH-GREEN.PNG' },
-  { name: 'BSEH Haryana XII', board: 'BSEH', file: 'haryana_12th.png', tag: 'BSEH-12TH.PNG' },
-  { name: 'UBSE Uttarakhand X', board: 'UBSE', file: 'state_sample_ms7.jpg', tag: 'UK-BOARD.JPG' },
+  { name: 'Synthetic Class X', board: 'CBSE', file: 'demo-cbse.png', tag: 'DEMO' },
+  { name: 'Synthetic High School', board: 'UBSE', file: 'demo-state.png', tag: 'DEMO' },
 ]
 
 export default function Workspace({
@@ -283,7 +277,7 @@ export default function Workspace({
               {/* Preloaded Production Samples */}
               <div className="sample-section" style={{ marginTop: 28 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <span className="sample-title">Pre-loaded Multi-Board Production Samples</span>
+                  <span className="sample-title">Synthetic marksheets</span>
                   <span style={{ fontSize: 12, color: 'var(--color-ink-muted)' }}>Click any sample to test instantly</span>
                 </div>
 
