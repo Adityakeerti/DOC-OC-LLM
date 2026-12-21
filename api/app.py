@@ -29,6 +29,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from pipeline import Marksheet, prepare, extract, validate
+from pipeline.preprocess import MAX_FILE_BYTES, InputTooLarge, UnsupportedFile
 
 # Keep explicitly submitted batches outside both the checkout and the web roots.
 SUBMISSION_DIR = Path(os.getenv("DOC_OC_SUBMISSIONS", Path.home() / ".local/share/doc-oc/submissions"))
@@ -64,6 +65,32 @@ app = FastAPI(
     description="Universal Marksheet Extractor — powered by local VLMs",
 )
 
+class LimitBody:
+    """Cap incoming requests before FastAPI finishes spooling multipart files."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        limit = MAX_FILE_BYTES + 65536  # allow multipart boundaries and headers
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > limit:
+            response = JSONResponse(status_code=413, content={"detail": "Request too large."})
+            return await response(scope, receive, send)
+
+        async def bounded_receive():
+            nonlocal limit
+            msg = await receive()
+            limit -= len(msg.get("body", b""))
+            if limit < 0:
+                raise HTTPException(status_code=413, detail="Request too large.")
+            return msg
+
+        await self.app(scope, bounded_receive, send)
+
+
+app.add_middleware(LimitBody)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -111,30 +138,41 @@ async def process_marksheet(file: UploadFile = File(...)):
 
 
 def _process(file: UploadFile):
-    contents = file.file.read()
-    suffix = Path(file.filename).suffix or ".jpg"
-
-    # Save upload to a temp file (preprocess needs a file path)
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
-    tmp.write(contents)
-    tmp.close()
-
-
+    if file.content_type not in (None, "application/octet-stream", "application/pdf",
+                                 "image/png", "image/jpeg", "image/webp"):
+        raise HTTPException(status_code=415, detail="Upload a JPEG, PNG, WebP or PDF.")
+    if file.size is not None and file.size > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="File too large.")
+    t0 = time.monotonic()
     try:
-        # Step 1: Preprocess — load, fix orientation, resize
-        t0 = time.time()
-        image = prepare(tmp.name)
-        t_preprocess = time.time() - t0
-
+        contents = file.file.read(MAX_FILE_BYTES + 1)
+        if len(contents) > MAX_FILE_BYTES:
+            raise InputTooLarge
+        if not contents:
+            raise ValueError("Empty document")
+        suffix = ".pdf" if (file.filename or "").lower().endswith(".pdf") else ".img"
+        with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
+            tmp.write(contents)
+            tmp.flush()
+            image = prepare(tmp.name)
+    except InputTooLarge:
+        raise HTTPException(status_code=413, detail="File or dimensions too large.") from None
+    except UnsupportedFile:
+        raise HTTPException(status_code=415, detail="Unsupported document format.") from None
+    except (ValueError, RuntimeError, OSError):
+        raise HTTPException(status_code=422, detail="Cannot read the uploaded document.") from None
+    t_preprocess = time.monotonic() - t0
+    try:
         # Step 2: Extract — send image to VLM, get JSON
-        t0 = time.time()
+        t0 = time.monotonic()
         raw_data = extract(image)
-        t_extract = time.time() - t0
+        json.dumps(raw_data, allow_nan=False)
+        t_extract = time.monotonic() - t0
 
         # Step 3: Validate — type-check and sanity-check the result
-        t0 = time.time()
+        t0 = time.monotonic()
         marksheet, warnings = validate(raw_data)
-        t_validate = time.time() - t0
+        t_validate = time.monotonic() - t0
 
         result_data = marksheet.model_dump()
         timing_data = {
@@ -156,12 +194,12 @@ def _process(file: UploadFile):
             "image_preview": preview_data_url,
         })
 
-    except RuntimeError:
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Extraction timed out.") from None
+    except (RuntimeError, ValueError, TypeError, KeyError, IndexError, httpx.HTTPError):
         raise HTTPException(status_code=502, detail="The extraction backend failed.") from None
     except Exception:
         raise HTTPException(status_code=500, detail="Could not process the document.") from None
-    finally:
-        os.unlink(tmp.name)
 
 
 @app.exception_handler(RequestValidationError)

@@ -10,43 +10,63 @@ No destructive operations — no cropping, no color changes, no filters.
 The VLM works best with the original, clean image.
 """
 
-import io
+import math
 from pathlib import Path
 from PIL import Image, ImageOps
 
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
-MAX_DIMENSION = 1600  # Optimal high-fidelity resolution for sharp 8pt table OCR
+MAX_DIMENSION = 1600
+MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_IMAGE_PIXELS = 40_000_000
+MAX_PDF_RENDER_SIDE = 3200
 
 
-# ── PDF Handling ──────────────────────────────────────────────────────────────
+class InputTooLarge(ValueError):
+    """The upload exceeds a byte or pixel budget."""
+
+
+class UnsupportedFile(ValueError):
+    """The uploaded data is not a supported document format."""
+
 
 def pdf_to_image(pdf_path: str) -> Image.Image:
-    """Render the first page of a PDF as a high-resolution image."""
-    import fitz  # PyMuPDF
+    """Render PDF page one within a fixed pixel budget."""
+    import pymupdf
 
-    doc = fitz.open(pdf_path)
-    page = doc.load_page(0)
+    with pymupdf.open(pdf_path) as doc:
+        if not doc.is_pdf or doc.needs_pass or not doc.page_count:
+            raise ValueError("Expected a readable PDF")
+        page = doc.load_page(0)
+        width, height = page.rect.width, page.rect.height
+        longest = max(width, height)
+        if min(width, height) <= 0 or not math.isfinite(longest) or longest > 14400:
+            raise InputTooLarge
+        scale = min(2.5, MAX_PDF_RENDER_SIDE / longest)
+        pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
+        return Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
 
-    # 2.5x matrix (~180-200 DPI) for crisp character strokes on scanned marksheets
-    pixmap = page.get_pixmap(matrix=fitz.Matrix(2.5, 2.5))
-    img_bytes = pixmap.tobytes("ppm")
-    doc.close()
 
-    return Image.open(io.BytesIO(img_bytes)).convert("RGB")
+def _prepare_photo(image: Image.Image) -> Image.Image:
+    if image.width * image.height > MAX_IMAGE_PIXELS:
+        raise InputTooLarge
+    return ImageOps.exif_transpose(image).convert("RGB")
 
-
-# ── Image Loading ─────────────────────────────────────────────────────────────
 
 def load_image(path: str) -> Image.Image:
-    """Load any supported file (JPG, PNG, PDF) as a PIL Image."""
+    """Decode only supported formats and check dimensions before pixel allocation."""
+    if Path(path).stat().st_size > MAX_FILE_BYTES:
+        raise InputTooLarge
     if path.lower().endswith(".pdf"):
         return pdf_to_image(path)
-
-    image = Image.open(path)
-    image = ImageOps.exif_transpose(image)  # Fix phone camera rotation
-    return image.convert("RGB")
+    try:
+        with Image.open(path) as image:
+            if image.format not in {"JPEG", "PNG", "WEBP"}:
+                raise UnsupportedFile
+            return _prepare_photo(image)
+    except Image.DecompressionBombError as exc:
+        raise InputTooLarge from exc
 
 
 # ── Resizing ──────────────────────────────────────────────────────────────────
@@ -60,7 +80,7 @@ def resize(image: Image.Image, max_dim: int = MAX_DIMENSION) -> Image.Image:
         return image
 
     scale = max_dim / max(width, height)
-    new_size = (int(width * scale), int(height * scale))
+    new_size = (max(1, int(width * scale)), max(1, int(height * scale)))
 
     return image.resize(new_size, Image.LANCZOS)
 
@@ -78,7 +98,7 @@ def prepare(input_data) -> Image.Image:
         Clean PIL Image ready for VLM extraction
     """
     if isinstance(input_data, Image.Image):
-        image = ImageOps.exif_transpose(input_data).convert("RGB")
+        image = _prepare_photo(input_data)
     else:
         image = load_image(str(input_data))
     return resize(image)

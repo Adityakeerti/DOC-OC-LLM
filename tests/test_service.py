@@ -94,3 +94,25 @@ class BackendReadiness(unittest.IsolatedAsyncioTestCase):
                 finally:
                     release.set()
                 self.assertTrue((await task).json()['released'])
+
+
+class InvalidUploads(unittest.TestCase):
+    def test_invalid_input_is_rejected_before_inference(self):
+        client = TestClient(service.app)
+        with patch.object(service, 'extract') as extract:
+            for name, blob, status in [('bad.jpg', b'broken', 422), ('bad.pdf', b'bad', 422),
+                                       ('bad.png', b'', 422), ('text.txt', b'text', 415)]:
+                self.assertEqual(client.post('/process', files={'file': (name, blob)}).status_code, status)
+            with patch.object(service, 'MAX_FILE_BYTES', 5):
+                self.assertEqual(client.post('/process', files={'file': ('x.png', b'123456')}).status_code, 413)
+                self.assertEqual(client.post('/process', content=b'x' * 70000).status_code, 413)
+            extract.assert_not_called()
+
+    def test_invalid_backend_data_is_not_a_server_error(self):
+        from PIL import Image
+        client = TestClient(service.app)
+        with patch.object(service, 'prepare', return_value=Image.new('RGB', (32, 32))):
+            for data in ({'subjects': [{'total': float('nan')}]}, {'result': None}):
+                with patch.object(service, 'extract', return_value=data):
+                    response = client.post('/process', files={'file': ('x.png', b'x')})
+                    self.assertEqual(response.status_code, 502)
