@@ -45,3 +45,10 @@ class ValidationTests(unittest.TestCase):
         _, notices = read(row("A", 80), row("B", 80), result={
             "total_obtained": 130, "maximum_marks": 200, "percentage": "65%"})
         self.assertTrue(any("grand total" in message for message in notices))
+
+    def test_percentage_is_checked(self):
+        for percentage in ("999%", "75%", "35% pass"):
+            sheet, notices = read(row("X", 80), result={
+                "total_obtained": 80, "maximum_marks": 100, "percentage": percentage})
+            self.assertTrue(any("percentage" in text.lower() for text in notices))
+            self.assertEqual(sheet.result.percentage, "75%" if percentage == "75%" else None)
