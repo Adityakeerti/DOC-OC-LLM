@@ -4,7 +4,9 @@ import time
 import json
 from pathlib import Path
 from fastapi.testclient import TestClient
-from app import app
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from api.app import app
 from pipeline import prepare, extract, validate
 
 def run_all_tests():
