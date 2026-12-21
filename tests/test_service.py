@@ -147,3 +147,31 @@ class InputLayout(unittest.TestCase):
         result = service.prepare(image)
         self.assertEqual(result.getpixel((0, 0)), (0, 0, 0))
         self.assertEqual(result.getpixel((1, 1)), (255, 255, 255))
+
+
+class TextEvidence(unittest.TestCase):
+    def test_pdf_disagreements_warn_without_mutating_or_forwarding_embedded_text(self):
+        import pymupdf
+        with pymupdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((40, 40), 'Example Student   00123456')
+            page.insert_text((40, 70), '129 PHYSICS 40 30 70 SEVENTY')
+            data = doc.tobytes()
+        record = {'student_info': {'name': 'Example Studnt', 'roll_no': '00123456'},
+                  'board': 'CBSE', 'result': {'status': 'PASS'},
+                  'subjects': [{'name': 'Physics', 'theory': 30, 'practical': 30, 'total': 60}]}
+        client = TestClient(service.app)
+        with patch.object(service, 'extract', return_value=record) as extract:
+            response = client.post('/process', files={'file': ('sample.pdf', data)})
+            self.assertNotIn('_pdf_lines', extract.call_args.args[0].info)
+            output = response.json()
+            self.assertIn('Candidate name not confirmed', str(output['warnings']))
+            self.assertIn('Subject row 1 conflicts', str(output['warnings']))
+            self.assertEqual(output['data']['subjects'][0]['total'], 60)
+            self.assertNotIn('Example Student', response.text)
+
+    def test_ambiguous_text_is_not_used(self):
+        from pipeline.preprocess import evidence_warnings
+        sheet = service.Marksheet.model_validate({'subjects': [{'name': 'Physics', 'total': 60}]})
+        lines = ('PHYSICS 40 30 70', 'PHYSICS 60 20 80')
+        self.assertEqual(evidence_warnings(lines, sheet), [])

@@ -29,7 +29,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from pipeline import Marksheet, prepare, extract, validate
-from pipeline.preprocess import MAX_FILE_BYTES, InputTooLarge, UnsupportedFile, page_warnings
+from pipeline.preprocess import MAX_FILE_BYTES, InputTooLarge, UnsupportedFile, page_warnings, evidence_warnings
 
 # Keep explicitly submitted batches outside both the checkout and the web roots.
 SUBMISSION_DIR = Path(os.getenv("DOC_OC_SUBMISSIONS", Path.home() / ".local/share/doc-oc/submissions"))
@@ -167,6 +167,7 @@ def _process(file: UploadFile, page: int | None):
     try:
         # Step 2: Extract — send image to VLM, get JSON
         t0 = time.monotonic()
+        pdf_lines = image.info.pop("_pdf_lines", ())
         raw_data = extract(image)
         json.dumps(raw_data, allow_nan=False)
         t_extract = time.monotonic() - t0
@@ -174,6 +175,7 @@ def _process(file: UploadFile, page: int | None):
         # Step 3: Validate — type-check and sanity-check the result
         t0 = time.monotonic()
         marksheet, warnings = validate(raw_data)
+        warnings = warnings + evidence_warnings(pdf_lines, marksheet)
         t_validate = time.monotonic() - t0
 
         result_data = marksheet.model_dump()
