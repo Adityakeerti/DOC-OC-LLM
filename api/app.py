@@ -4,7 +4,7 @@ app.py — FastAPI server for DOC-OC v6.
 Single endpoint: upload a marksheet image → get structured JSON back.
 Ties together the three pipeline modules: preprocess → extract → validate.
 
-Run with:  python app.py
+Run with:  python -m api.app
 """
 
 import os
@@ -292,6 +292,5 @@ async def health():
 if __name__ == "__main__":
     import uvicorn
 
-    print("Starting DOC-OC v6 API on http://localhost:8000")
-    print("Docs available at http://localhost:8000/docs")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
