@@ -49,6 +49,17 @@ def normalize_marks(raw_data: dict) -> tuple[dict, list[str]]:
             row = dict(raw_row)
             clean_fields(row, ("total", "max_marks", "theory", "practical", "internal_assessment", "credits"),
                          "total", "max_marks", f"Subject row {i}", notices)
+            words = row.get("printed_total_words")
+            word_total = marks_in_words(words)
+            if word_total is None:
+                word_total = parse_icse_grade_marks(words) if isinstance(words, str) else None
+            if word_total is not None:
+                original_total = raw_row.get("total")
+                absent = str(original_total).strip().upper() in _ABSENCE
+                if row["total"] is None and not absent:
+                    row["total"] = word_total
+                elif row["total"] != word_total:
+                    notices.append(f"Subject row {i}: printed marks in words disagree with the score cell.")
             data["subjects"].append(row)
     if isinstance(data.get("result"), dict):
         result = data["result"] = dict(data["result"])
@@ -114,6 +125,8 @@ class Subject(BaseModel):
     max_marks: Optional[float] = None
     grade: Optional[str] = None
     code: Optional[str] = None
+    printed_total_words: Optional[str] = None
+    total_evidence: Optional[str] = None
     internal_assessment: Optional[float] = None
     assessment_status: Optional[str] = None
     category: Optional[str] = None
@@ -503,6 +516,8 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
     # Pydantic handles type coercion, missing fields, and structure validation
     if not isinstance(raw_data, dict):
         raise ValueError("Extraction must be a JSON object.")
+    raw_data = raw_data.copy()
+    layout_warnings = raw_data.pop("_layout_warnings", [])
     normalized, numeric_warnings = normalize_marks(raw_data)
     mark_conflicts = bool(numeric_warnings)
     marksheet = Marksheet.model_validate(normalized)
@@ -535,9 +550,9 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
     # Step 4: Reconcile grand total & percentage if missing or partial
     agg_warnings = reconcile_aggregate_results(marksheet)
 
-    if mark_conflicts:
+    if mark_conflicts or layout_warnings:
         marksheet.calculated = None
-    warnings = numeric_warnings + board_warnings + icse_warnings + arith_warnings + agg_warnings + check_identity(marksheet) + verify_result(marksheet.result)
+    warnings = layout_warnings + numeric_warnings + board_warnings + icse_warnings + arith_warnings + agg_warnings + check_identity(marksheet) + verify_result(marksheet.result)
     text = f"{marksheet.board or ''} {marksheet.examination or ''}"
     if re.search(r"\b(?:CISCE|ICSE|ISC|COUNCIL FOR THE INDIAN SCHOOL|INDIAN CERTIFICATE OF SECONDARY EDUCATION|INDIAN SCHOOL CERTIFICATE)\b", text, re.I):
         for subject in marksheet.subjects:

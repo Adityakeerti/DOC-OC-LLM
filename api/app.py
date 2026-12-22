@@ -188,7 +188,7 @@ def _process(file: UploadFile, page: int | None):
         # Step 3: Validate — type-check and sanity-check the result
         t0 = time.monotonic()
         marksheet, warnings = validate(raw_data)
-        warnings = warnings + evidence_warnings(pdf_lines, marksheet)
+        warnings = page_warnings(image) + warnings + evidence_warnings(pdf_lines, marksheet)
         t_validate = time.monotonic() - t0
 
         result_data = marksheet.model_dump()
@@ -206,7 +206,12 @@ def _process(file: UploadFile, page: int | None):
 
         return JSONResponse(content={
             "data": result_data,
-            "warnings": page_warnings(image) + warnings,
+            "warnings": warnings,
+            "verification": {
+                "status": "review_required" if warnings else "unverified",
+                "automation_ready": False,
+                "corroborated_subject_totals": sum(bool(row.total_evidence) for row in marksheet.subjects),
+            },
             "timing": timing_data,
             "image_preview": preview_data_url,
         })

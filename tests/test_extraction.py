@@ -7,6 +7,7 @@ engine = importlib.import_module("pipeline.extract")
 
 
 class ExtractionTests(unittest.TestCase):
+    @patch.dict("os.environ", {"VLM_EXTRACTION_MODE": "single"})
     @patch.object(engine.httpx, "post")
     def test_greedy_protocol(self, send):
         send.return_value.json.return_value = {"choices": [
