@@ -12,15 +12,17 @@ export default function Developer() {
     python: `import requests
 
 url = "http://localhost:8000/process"
-files = {"file": open("cbse_marksheet.pdf", "rb")}
-
-response = requests.post(url, files=files)
-result = response.json()
-
-print(f"Student: {result['data']['student_name']}")
-print(f"Roll No: {result['data']['roll_number']}")
-print(f"Total Marks: {result['data']['total_obtained']} / {result['data']['max_marks']}")
-print(f"Inference Latency: {result['timing']['extract']}s")`,
+with open("cbse_marksheet.pdf", "rb") as file:
+    response = requests.post(url, files={"file": file})
+response.raise_for_status()
+payload = response.json()
+data = payload["data"]
+student = data.get("student_info") or {}
+summary = data.get("result") or {}
+print("Student:", student.get("name"))
+print("Roll No:", student.get("roll_no"))
+print("Total Marks:", summary.get("total_obtained"), "/", summary.get("maximum_marks"))
+print("Warnings:", payload.get("warnings", []))`,
     ts: `const formData = new FormData();
 formData.append('file', fileInput.files[0]);
 
@@ -29,10 +31,13 @@ const response = await fetch('http://localhost:8000/process', {
   body: formData,
 });
 
-const { data, warnings, timing } = await response.json();
-console.log('Candidate:', data.student_name);
+if (!response.ok) throw new Error(response.statusText);
+const { data, warnings } = await response.json();
+console.log('Candidate:', data.student_info?.name);
+console.log('Roll No:', data.student_info?.roll_no);
 console.log('Subjects:', data.subjects);
-console.log(\`Processed in \${timing.extract}s via Gemma-4-E2B\`);`
+console.log('Total Marks:', data.result?.total_obtained, '/', data.result?.maximum_marks);
+console.log('Warnings:', warnings);`
   }
 
   const copyCode = () => {

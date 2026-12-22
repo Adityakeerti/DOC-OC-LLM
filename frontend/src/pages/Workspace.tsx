@@ -1,26 +1,52 @@
 import React, { useState } from 'react'
+
+type Mark = number | string | null
+
+export interface StudentInfo {
+  name?: string | null
+  roll_no?: string | null
+  dob?: string | null
+  father_name?: string | null
+  mother_name?: string | null
+  school_name?: string | null
+  unique_id?: string | null
+  index_no?: string | null
+  enrollment_no?: string | null
+}
+
+export interface Subject {
+  name?: string | null
+  theory?: Mark
+  practical?: Mark
+  internal_assessment?: Mark
+  total?: Mark
+  max_marks?: Mark
+  grade?: string | null
+  category?: string | null
+  code?: string | null
+  credits?: Mark
+  term?: string | null
+  assessment_status?: string | null
+}
+
+interface Totals {
+  total_obtained?: Mark
+  maximum_marks?: Mark
+  percentage?: Mark
+}
+
 export interface ExtractionResult {
   data: {
-    student_name?: string
-    roll_number?: string
-    mother_name?: string
-    father_name?: string
-    institution_name?: string
-    board_name?: string
-    examination_year?: number | string
-    subjects?: Array<{
-      name?: string
-      marks_theory?: number | string
-      marks_practical?: number | string
-      total_obtained?: number | string
-      max_marks?: number | string
-      grade?: string
-    }>
-    total_obtained?: number | string
-    max_marks?: number | string
-    percentage?: number | string
-    result?: string
-    [key: string]: any
+    board?: string | null
+    examination?: string | null
+    student_info?: StudentInfo | null
+    subjects?: Subject[]
+    result?: (Totals & {
+      status?: string | null
+      cgpa?: Mark
+      counting_rule?: string | null
+    }) | null
+    calculated?: (Totals & { basis: string }) | null
   }
   warnings?: string[]
   timing?: {
@@ -40,18 +66,15 @@ interface WorkspaceProps {
   error: string | null
   result: ExtractionResult | null
   marksEdited: boolean
-  detectedBoard?: string
   editable: boolean
   setEditable: (editable: boolean) => void
-  localSubjects: any[]
-  localInfo: any
   processFile: (selectedFile: File) => void
   runSample: (filename: string, sampleLabel: string) => void
   onDragOver: (e: React.DragEvent) => void
   onDrop: (e: React.DragEvent) => void
   onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void
-  handleCellChange: (idx: number, key: string, val: string) => void
-  handleInfoChange: (key: string, val: string) => void
+  handleCellChange: (idx: number, key: keyof Subject, val: string) => void
+  handleInfoChange: (key: keyof StudentInfo | 'status', val: string) => void
   elapsedTime: number
 }
 
@@ -89,11 +112,8 @@ export default function Workspace({
   error,
   result,
   marksEdited,
-  detectedBoard,
   editable,
   setEditable,
-  localSubjects,
-  localInfo,
   processFile,
   runSample,
   onDragOver,
@@ -110,14 +130,50 @@ export default function Workspace({
 
   const pdfUrl = isPdf && !result?.image_preview ? previewUrl : null
   const [copyFailed, setCopyFailed] = useState(false)
+  const detectedBoard = result?.data.board
+  const info = result?.data.student_info ?? {}
+  const summary = result?.data.result ?? {}
+  const calculated = result?.data.calculated
+  const rows = result?.data.subjects ?? []
+  const columns: { key: keyof Subject; label: string; optional?: boolean }[] = [
+    { key: 'name', label: 'Subject' },
+    { key: 'code', label: 'Code', optional: true },
+    { key: 'category', label: 'Category', optional: true },
+    { key: 'term', label: 'Term', optional: true },
+    { key: 'theory', label: 'Theory' },
+    { key: 'practical', label: 'Practical' },
+    { key: 'internal_assessment', label: 'Internal assessment', optional: true },
+    { key: 'total', label: 'Total' },
+    { key: 'max_marks', label: 'Max' },
+    { key: 'grade', label: 'Grade' },
+    { key: 'credits', label: 'Credits', optional: true },
+    { key: 'assessment_status', label: 'Assessment', optional: true },
+  ]
+  const visibleColumns = columns.filter(col => editable || !col.optional || rows.some(row => row[col.key] != null))
+  const metadata: { label: string; key?: keyof StudentInfo | 'status'; val?: Mark; optional?: boolean }[] = [
+    { label: 'Candidate Name', key: 'name', val: info.name },
+    { label: 'Roll Number', key: 'roll_no', val: info.roll_no },
+    { label: 'Date of Birth', key: 'dob', val: info.dob },
+    { label: "Father's Name", key: 'father_name', val: info.father_name },
+    { label: "Mother's Name", key: 'mother_name', val: info.mother_name },
+    { label: 'School / Institution', key: 'school_name', val: info.school_name },
+    { label: 'Unique ID', key: 'unique_id', val: info.unique_id, optional: true },
+    { label: 'Index Number', key: 'index_no', val: info.index_no, optional: true },
+    { label: 'Enrollment Number', key: 'enrollment_no', val: info.enrollment_no, optional: true },
+    { label: 'Grand Total Marks', val: formatTotal(summary.total_obtained, summary.maximum_marks) },
+    { label: 'Percentage', val: formatPercentage(summary.percentage) },
+    { label: 'CGPA', val: summary.cgpa, optional: true },
+    { label: 'Counting rule', val: summary.counting_rule, optional: true },
+    { label: 'Result Status', key: 'status', val: summary.status },
+  ]
   const warnings = [...(result?.warnings ?? [])]
   if (marksEdited) {
-    warnings.push('Subjects were edited. Overall marks and percentage have been cleared. Check the original document before using this record.')
+    warnings.push('Subjects were edited. Calculated values and overall scores have been cleared. Check the original document before using this record.')
   }
   let invalidMarks = false
   const subjects = result?.data.subjects?.map(subject => {
     const row: Record<string, unknown> = { ...subject }
-    for (const key of ['theory', 'practical', 'total', 'max_marks']) {
+    for (const key of ['theory', 'practical', 'internal_assessment', 'total', 'max_marks', 'credits']) {
       const value = row[key]
       if (value == null) continue
       if (!/^\d+(?:\.\d+)?$/.test(String(value)) || !Number.isFinite(Number(value))) {
@@ -127,10 +183,11 @@ export default function Workspace({
         row[key] = Number(value)
       }
     }
-    const { theory, practical, total, max_marks } = row
-    if (typeof theory === 'number' && typeof practical === 'number' && typeof total === 'number'
-      && Math.abs(theory + practical - total) > 0.000001) {
-      warnings.push(`${row.name}: ${theory} + ${practical} does not equal ${total}.`)
+    const { theory, practical, internal_assessment, total, max_marks } = row
+    const components = [theory, practical, internal_assessment].filter((x): x is number => typeof x === 'number')
+    if (components.length > 1 && typeof total === 'number'
+      && Math.abs(components.reduce((sum, value) => sum + value, 0) - total) > 0.000001) {
+      warnings.push(`${row.name}: ${components.join(' + ')} does not equal ${total}.`)
     }
     if (typeof total === 'number' && typeof max_marks === 'number' && total > max_marks) {
       warnings.push(`${row.name}: the total exceeds the maximum.`)
@@ -353,7 +410,7 @@ export default function Workspace({
                     <div>
                       <h2 style={{ fontSize: 21, fontWeight: 600 }}>Extracted Records</h2>
                       <span style={{ fontSize: 13, color: 'var(--color-ink-muted)' }}>
-                        Authority: <strong>{detectedBoard || '–'}</strong> • Examination: <strong>{localInfo.examination_year || '–'}</strong>
+                        Authority: <strong>{detectedBoard || '–'}</strong> • Examination: <strong>{result.data.examination || '–'}</strong>
                       </span>
                     </div>
                     <div style={{ display: 'flex', gap: 10 }}>
@@ -388,124 +445,55 @@ export default function Workspace({
                     <>
                       {/* Candidate Metadata Grid */}
                       <div className="metadata-grid">
-                        {[
-                          { label: 'Candidate Name', key: 'student_name', val: localInfo.student_name },
-                          { label: 'Roll Number', key: 'roll_number', val: localInfo.roll_number },
-                          { label: 'Date of Birth', key: 'dob', val: localInfo.dob },
-                          { label: "Father's Name", key: 'father_name', val: localInfo.father_name },
-                          { label: "Mother's Name", key: 'mother_name', val: localInfo.mother_name },
-                          { label: 'School / Institution', key: 'institution_name', val: localInfo.institution_name },
-                          { label: 'Grand Total Marks', key: 'total_obtained', val: formatTotal(localInfo.total_obtained, localInfo.max_marks) },
-                          { label: 'Percentage', key: 'percentage', val: formatPercentage(localInfo.percentage) },
-                          { label: 'Result Status', key: 'result', val: localInfo.result },
-                        ].map((field, idx) => (
-                          <div className="meta-field" key={idx}>
-                            <span className="meta-label">{field.label}</span>
-                            {editable && field.key !== 'total_obtained' && field.key !== 'percentage' ? (
-                              <input 
-                                className="edit-input" 
-                                value={field.val || ''} 
-                                onChange={(e) => handleInfoChange(field.key, e.target.value)} 
+                        {metadata.filter(field => !field.optional || field.val != null || (editable && field.key)).map(({ label, key, val }) => (
+                          <div className="meta-field" key={label}>
+                            <span className="meta-label">{label}</span>
+                            {editable && key ? (
+                              <input
+                                className="edit-input"
+                                aria-label={label}
+                                value={val ?? ''}
+                                onChange={(e) => handleInfoChange(key, e.target.value)}
                                 style={{ fontSize: 13, padding: '4px 8px', marginTop: 2 }}
                               />
                             ) : (
-                              <span className="meta-val" style={{ color: field.key === 'result' ? (field.val === 'PASS' ? '#22c55e' : '#ef4444') : 'inherit' }}>
-                                {field.val || '–'}
-                              </span>
+                              <span className="meta-val">{val === '' ? '–' : val ?? '–'}</span>
                             )}
                           </div>
                         ))}
                       </div>
+                      {calculated && (
+                        <p>
+                          Calculated total {formatTotal(calculated.total_obtained, calculated.maximum_marks)}
+                          {calculated.percentage != null && ` (${formatPercentage(calculated.percentage)})`}
+                          {' · '}{calculated.basis}
+                        </p>
+                      )}
 
                       {/* Subject Marks Table */}
                       <div className="table-wrap" style={{ marginTop: 16 }}>
                         <table>
                           <thead>
                             <tr>
-                              <th>Subject</th>
-                              <th style={{ textAlign: 'right' }}>Theory</th>
-                              <th style={{ textAlign: 'right' }}>Practical</th>
-                              <th style={{ textAlign: 'right' }}>Total</th>
-                              <th style={{ textAlign: 'right' }}>Max</th>
-                              <th style={{ textAlign: 'center' }}>Grade</th>
+                              {visibleColumns.map(({key, label}) => <th key={key}>{label}</th>)}
                             </tr>
                           </thead>
                           <tbody>
-                            {localSubjects.map((row, idx) => (
+                            {rows.map((row, idx) => (
                               <tr key={idx}>
-                                <td>
-                                  {editable ? (
-                                    <input 
-                                      className="edit-input" 
-                                      value={row.name || ''} 
-                                      onChange={(e) => handleCellChange(idx, 'name', e.target.value)} 
-                                    />
-                                  ) : (
-                                    row.name || '–'
-                                  )}
-                                </td>
-                                <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>
-                                  {editable ? (
-                                    <input 
-                                      className="edit-input" 
-                                      style={{ width: 60, textAlign: 'right' }} 
-                                      value={row.marks_theory ?? ''} 
-                                      onChange={(e) => handleCellChange(idx, 'marks_theory', e.target.value)} 
-                                    />
-                                  ) : (
-                                    row.marks_theory ?? '–'
-                                  )}
-                                </td>
-                                <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>
-                                  {editable ? (
-                                    <input 
-                                      className="edit-input" 
-                                      style={{ width: 60, textAlign: 'right' }} 
-                                      value={row.marks_practical ?? ''} 
-                                      onChange={(e) => handleCellChange(idx, 'marks_practical', e.target.value)} 
-                                    />
-                                  ) : (
-                                    row.marks_practical ?? '–'
-                                  )}
-                                </td>
-                                <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 600, color: '#22c55e' }}>
-                                  {editable ? (
-                                    <input 
-                                      className="edit-input" 
-                                      style={{ width: 60, textAlign: 'right' }} 
-                                      value={row.total_obtained ?? ''} 
-                                      onChange={(e) => handleCellChange(idx, 'total_obtained', e.target.value)} 
-                                    />
-                                  ) : (
-                                    row.total_obtained ?? '–'
-                                  )}
-                                </td>
-                                <td style={{ textAlign: 'right', fontFamily: 'monospace', color: 'var(--color-ink-muted)' }}>
-                                  {editable ? (
-                                    <input 
-                                      className="edit-input" 
-                                      style={{ width: 60, textAlign: 'right' }} 
-                                      value={row.max_marks ?? ''} 
-                                      onChange={(e) => handleCellChange(idx, 'max_marks', e.target.value)} 
-                                    />
-                                  ) : (
-                                    row.max_marks ?? '–'
-                                  )}
-                                </td>
-                                <td style={{ textAlign: 'center' }}>
-                                  {editable ? (
-                                    <input 
-                                      className="edit-input" 
-                                      style={{ width: 45, textAlign: 'center' }} 
-                                      value={row.grade ?? ''} 
-                                      onChange={(e) => handleCellChange(idx, 'grade', e.target.value)} 
-                                    />
-                                  ) : (
-                                    <span style={{ background: 'rgba(255,255,255,0.06)', padding: '2px 6px', borderRadius: 4, fontFamily: 'monospace', fontSize: 12 }}>
-                                      {row.grade || '–'}
-                                    </span>
-                                  )}
-                                </td>
+                                {visibleColumns.map(({key, label}) => (
+                                  <td key={key}>
+                                    {editable ? (
+                                      <input
+                                        className="edit-input"
+                                        aria-label={`${label} row ${idx + 1}`}
+                                        style={{ minWidth: key === 'name' ? 120 : 60 }}
+                                        value={row[key] ?? ''}
+                                        onChange={(e) => handleCellChange(idx, key, e.target.value)}
+                                      />
+                                    ) : row[key] ?? '–'}
+                                  </td>
+                                ))}
                               </tr>
                             ))}
                           </tbody>

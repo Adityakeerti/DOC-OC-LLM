@@ -20,6 +20,14 @@ const sample = {
   result: {status: 'PASS', total_obtained: 81, maximum_marks: 100, percentage: '81%'}
 }
 
+const extended = {
+  student_info: {unique_id: '001', index_no: '002', enrollment_no: '003'},
+  subjects: [{name: 'Art', code: '004', category: 'additional', term: '1', credits: 2,
+    theory: 30, practical: 20, internal_assessment: 15, total: 65, assessment_status: 'present'}],
+  result: {cgpa: 6.5, counting_rule: 'all'},
+  calculated: {total_obtained: 65, maximum_marks: 100, percentage: '65%', basis: 'component sum'}
+}
+
 async function checkLegacy(browser) {
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
@@ -41,6 +49,10 @@ async function checkLegacy(browser) {
     assert.equal(await page.locator('#kpi-status').textContent(), data.result?.status || '–')
   }
   assert.equal(await page.locator('#kpi-pct').textContent(), '0%')
+  data = extended
+  await upload()
+  assert.equal(await page.locator('#subjects-tbody td').nth(3).textContent(), '15')
+  assert.match(await page.locator('#info-calculated').textContent(), /65.*component sum/)
   data = null
   await upload()
   assert.equal(alerts.length, 1)
@@ -118,7 +130,7 @@ async function main() {
     assert.doesNotMatch(await page.locator('body').innerText(), /GBNF Constrained|Schema Enforced|0.00s/)
     await page.getByText('Edit Fields', {exact: true}).click()
     await page.locator('.metadata-grid input').first().fill('Corrected')
-    const total = page.locator('tbody tr input').nth(3)
+    const total = page.getByLabel('Total row 1')
     await total.fill('7O')
     assert.ok(await page.getByText('Lock Fields', {exact: true}).isDisabled())
     await total.fill('50')
@@ -130,6 +142,21 @@ async function main() {
     assert.equal(output.data.result.total_obtained, null)
     assert.equal(output.data.result.percentage, null)
     assert.ok(!('image_preview' in output))
+    await render(extended, [])
+    const records = await page.locator('.result-card').innerText()
+    for (const field of ['001', '002', '003', '004', '6.5', 'additional', 'present', 'Calculated total 65 / 100']) {
+      assert.ok(records.includes(field))
+    }
+    assert.doesNotMatch(await page.locator('body').innerText(), /does not equal/)
+    await page.getByText('Edit Fields', {exact: true}).click()
+    await page.getByLabel('Internal assessment row 1').fill('14')
+    assert.match(await page.locator('body').innerText(), /30 .* 20 .* 14 does not equal 65/)
+    await page.getByText('RFC 8259 JSON', {exact: true}).click()
+    const reviewed = JSON.parse(await page.locator('.result-card pre').innerText()).data
+    assert.equal(reviewed.calculated, null)
+    assert.equal(reviewed.result.cgpa, null)
+    assert.equal(reviewed.result.counting_rule, 'all')
+    assert.deepEqual(reviewed.subjects[0], {...extended.subjects[0], internal_assessment: 14})
     await render(sample, [], true)
     assert.match(await page.locator('.doc-stage object').getAttribute('data'), /^blob:/)
     assert.equal(await page.locator('.doc-stage img').count(), 0)
