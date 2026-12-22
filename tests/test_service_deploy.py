@@ -51,3 +51,33 @@ class ContainerStart(unittest.TestCase):
             "exec sleep 10", "if test -f first; then echo 200; else touch first; echo 503; fi")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("started http://127.0.0.1:19624/v1/chat/completions", result.stdout)
+
+
+class LocalStart(unittest.TestCase):
+    def test_requires_explicit_model(self):
+        for launcher in (ROOT / "start_server.sh", ROOT / "scripts/start_server.sh"):
+            for args in ([], ["gemmmma"], ["qwen", "unexpected"]):
+                result = subprocess.run([launcher, *args], cwd=ROOT.parent, timeout=3,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Usage", result.stderr)
+
+    def test_configurable_launcher_with_spaces_in_paths(self):
+        with tempfile.TemporaryDirectory(prefix="local models ") as temp:
+            model = Path(temp) / "Gemma-4-E2B"
+            model.mkdir()
+            for filename in ("gemma-4-E2B_q4_0-it.gguf", "gemma-4-E2B-it-mmproj.gguf"):
+                (model / filename).write_bytes(b"fixture")
+            server = Path(temp) / "fake llama-server"
+            server.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            server.chmod(0o700)
+            env = dict(os.environ, MODELS=temp, LLAMA_SERVER=str(server),
+                       VLM_PORT="17282", GPU_LAYERS="0", XDG_RUNTIME_DIR=temp)
+            run = subprocess.run([ROOT / "scripts/start_server.sh", "gemma"],
+                                 cwd=temp, env=env, timeout=3, check=True,
+                                 capture_output=True, text=True)
+            lines = run.stdout.splitlines()
+            self.assertIn(str(model / "gemma-4-E2B_q4_0-it.gguf"), lines)
+            self.assertEqual(lines[lines.index("--port") + 1], "17282")
+            self.assertEqual(lines[lines.index("--n-gpu-layers") + 1], "0")
+            self.assertFalse((Path(temp) / "doc-oc/llama-17282.pid").exists())

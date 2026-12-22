@@ -1,15 +1,8 @@
-fastapi>=0.110
-uvicorn[standard]>=0.23
-httpx>=0.27
-pydantic>=2.0
-pillow>=10.0
-PyMuPDF>=1.24
-python-multipart>=0.0.18
-huggingface_hub>=0.26.0
-gradio>=5.0.0
-spaces
-torchvision
-transformers>=4.49.0
-accelerate>=0.26.0
-
-
+-r requirements-http.txt
+# Additional dependencies for Gradio and the in-process Transformers backend.
+gradio==6.34.0
+spaces==0.53.0
+torch==2.16.0
+torchvision==0.29.2
+transformers==5.27.1
+accelerate==1.16.0
