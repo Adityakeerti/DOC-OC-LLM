@@ -361,27 +361,8 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
         cleaned_subjects.append(s)
     marksheet.subjects = cleaned_subjects
 
-    STANDARD_THEORY_SUBJS = [
-        "ENGLISH", "ENGLISH CORE", "ENGLISH LNG & LIT", "ENGLISH COMM.", "ENGLISH ELECTIVE",
-        "HINDI", "HINDI COURSE-A", "HINDI COURSE-B", "HINDI CORE", "HINDI ELECTIVE",
-        "MATHEMATICS", "MATHEMATICS STANDARD", "MATHEMATICS BASIC", "APPLIED MATHEMATICS",
-        "SOCIAL SCIENCE", "SANSKRIT", "HISTORY", "GEOGRAPHY", "POLITICAL SCIENCE", "ECONOMICS",
-        "BUSINESS STUDIES", "ACCOUNTANCY"
-    ]
-
-    # Check for misaligned Painting (70-mark practical) and Computer Science (30-mark practical) rows in Class 12
-    painting_subj = next((s for s in marksheet.subjects if "PAINTING" in s.name.upper() or "FINE ART" in s.name.upper()), None)
-    cs_subj = next((s for s in marksheet.subjects if "COMPUTER" in s.name.upper() or "INFORMATICS" in s.name.upper()), None)
-    if painting_subj and cs_subj:
-        if painting_subj.practical is not None and painting_subj.practical <= 30.0 and cs_subj.practical is not None and cs_subj.practical >= 50.0:
-            painting_subj.theory, cs_subj.theory = cs_subj.theory, painting_subj.theory
-            painting_subj.practical, cs_subj.practical = cs_subj.practical, painting_subj.practical
-            painting_subj.total, cs_subj.total = cs_subj.total, painting_subj.total
-            warnings.append("Class 12 Layout: Restored 70-mark practical to Painting and 30-mark practical to Computer Science")
-
     # 2. Arithmetic reconciliation
     for subj in marksheet.subjects:
-        norm_subj = subj.name.strip().upper()
 
         # Sanitize inflated subject max_marks (e.g. 500/600 grand total copied into subject)
         if subj.max_marks is not None and subj.max_marks > 200.0:
@@ -397,15 +378,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
                     subj.practical = None
                 subj.max_marks = 100.0
                 warnings.append(f"{subj.name}: Corrected inflated total to score {subj.total}")
-
-        # Swapped Theory and Practical in standard academic subjects (e.g. Theory=20, Practical=62 -> swap)
-        if norm_subj in STANDARD_THEORY_SUBJS:
-            if subj.theory is not None and subj.practical is not None and subj.practical > 30.0 and subj.theory <= 30.0:
-                old_th, old_pr = subj.theory, subj.practical
-                subj.theory, subj.practical = old_pr, old_th
-                warnings.append(
-                    f"{subj.name}: Corrected swapped Theory ({old_th} -> {subj.theory}) and Practical ({old_pr} -> {subj.practical})"
-                )
 
         # If ICSE: practical is always null
         if is_icse:

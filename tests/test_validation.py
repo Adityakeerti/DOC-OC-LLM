@@ -104,3 +104,11 @@ class ValidationTests(unittest.TestCase):
         for board in ("Haryana", "Karnataka"):
             s = read(row("X", 100, 70, 30), board=board)[0].subjects[0]
             self.assertEqual((s.theory, s.practical, s.total), (70, 30, 100))
+
+    def test_no_subject_or_component_swaps(self):
+        sheet, _ = read(row("Painting", 80, 55, 25, grade="A"),
+                        row("Computer Applications", 95, 40, 55, grade="B"),
+                        row("English", 82, 20, 62))
+        self.assertEqual([(s.total, s.grade) for s in sheet.subjects],
+                         [(80, "A"), (95, "B"), (82, None)])
+        self.assertEqual((sheet.subjects[2].theory, sheet.subjects[2].practical), (20, 62))
