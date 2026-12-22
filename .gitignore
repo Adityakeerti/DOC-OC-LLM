@@ -55,3 +55,6 @@ TestSamples/
 /frontend/public/dataset/*
 !/frontend/public/dataset/demo-cbse.png
 !/frontend/public/dataset/demo-state.png
+
+# Rebuild this local index from private scans.
+/dataset/manifest.json
