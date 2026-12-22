@@ -15,23 +15,67 @@ from pydantic import BaseModel, field_validator
 
 # ── Coercion Helper ───────────────────────────────────────────────────────────
 
-def _clean_numeric(v) -> Optional[float]:
-    """Safely convert strings like '077', '97.0', '95', or '-' into floats or None."""
-    if v is None:
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)")
+_MISSING = {"", "-", "–", "—", "NULL", "NONE", "N/A", "NA", "XXX"}
+_ABSENCE = {"AB", "ABSENT", "EX", "EXEMPT", "EXEMPTED"}
+
+
+def _clean_numeric(value) -> Optional[float]:
+    """Parse a single decimal without guessing which characters were digits."""
+    if isinstance(value, bool) or value is None:
         return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = str(v).strip()
-    if s in ["", "-", "–", "—", "null", "None", "N/A", "NA", "AB", "ABSENT"]:
+    if isinstance(value, str) and not _NUMBER.fullmatch(value.strip()):
         return None
-    # If a fraction like "450/500", extract numerator
-    if "/" in s:
-        s = s.split("/")[0]
-    cleaned = re.sub(r"[^0-9.]", "", s)
+    if not isinstance(value, (str, float, int)):
+        return None
     try:
-        return float(cleaned) if cleaned else None
-    except ValueError:
+        number = float(value)
+    except (ValueError, OverflowError):
         return None
+    return number if math.isfinite(number) else None
+
+
+def normalize_marks(raw_data: dict) -> tuple[dict, list[str]]:
+    data = dict(raw_data)
+    notices = []
+    original_rows = data.get("subjects")
+    if isinstance(original_rows, list):
+        data["subjects"] = []
+        for i, raw_row in enumerate(original_rows, 1):
+            if not isinstance(raw_row, dict):
+                data["subjects"].append(raw_row)
+                continue
+            row = dict(raw_row)
+            clean_fields(row, ("total", "max_marks", "theory", "practical", "internal_assessment", "credits"),
+                         "total", "max_marks", f"Subject row {i}", notices)
+            data["subjects"].append(row)
+    if isinstance(data.get("result"), dict):
+        result = data["result"] = dict(data["result"])
+        clean_fields(result, ("total_obtained", "maximum_marks"), "total_obtained", "maximum_marks",
+                     "Overall result", notices)
+    return data, notices
+
+
+def clean_fields(row, fields, total, maximum, label, notices):
+    value = row.get(total)
+    if isinstance(value, str) and value.count("/") == 1:
+        numerator, denominator = map(_clean_numeric, value.split("/"))
+        if numerator is not None and denominator is not None and denominator > 0:
+            row[total] = numerator
+            if row.get(maximum) is None or str(row.get(maximum)).strip().upper() in _MISSING:
+                row[maximum] = denominator
+            elif _clean_numeric(row[maximum]) != denominator:
+                notices.append(f"{label}: conflicting maxima in score fraction and maximum column.")
+    for field in fields:
+        original = row.get(field)
+        token = original.strip().upper() if isinstance(original, str) else None
+        if token in _ABSENCE and "assessment_status" not in row and total == "total":
+            row["assessment_status"] = token
+        elif token in _ABSENCE and total == "total" and not row.get("assessment_status"):
+            row["assessment_status"] = token
+        row[field] = _clean_numeric(original)
+        if original is not None and token not in _MISSING | _ABSENCE and row[field] is None:
+            notices.append(f"{label}: unreadable or invalid {field.replace('_', ' ')}. Verify the source.")
 
 
 # ── Schema Models ─────────────────────────────────────────────────────────────
@@ -381,7 +425,8 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
         (marksheet, warnings) — validated Pydantic model + any issues found
     """
     # Pydantic handles type coercion, missing fields, and structure validation
-    marksheet = Marksheet.model_validate(raw_data)
+    normalized, numeric_warnings = normalize_marks(raw_data)
+    marksheet = Marksheet.model_validate(normalized)
     marksheet.calculated = None
 
     # Step 1: Reconcile board identity if institutional location conflicts
@@ -396,7 +441,9 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
     # Step 4: Reconcile grand total & percentage if missing or partial
     agg_warnings = reconcile_aggregate_results(marksheet)
 
-    warnings = board_warnings + icse_warnings + arith_warnings + agg_warnings + verify_result(marksheet.result)
+    if numeric_warnings:
+        marksheet.calculated = None
+    warnings = numeric_warnings + board_warnings + icse_warnings + arith_warnings + agg_warnings + verify_result(marksheet.result)
     text = f"{marksheet.board or ''} {marksheet.examination or ''}"
     if re.search(r"\b(?:CISCE|ICSE|ISC|COUNCIL FOR THE INDIAN SCHOOL|INDIAN CERTIFICATE OF SECONDARY EDUCATION|INDIAN SCHOOL CERTIFICATE)\b", text, re.I):
         for subject in marksheet.subjects:
