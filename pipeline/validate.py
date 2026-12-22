@@ -455,9 +455,27 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
         (marksheet, warnings) — validated Pydantic model + any issues found
     """
     # Pydantic handles type coercion, missing fields, and structure validation
+    if not isinstance(raw_data, dict):
+        raise ValueError("Extraction must be a JSON object.")
     normalized, numeric_warnings = normalize_marks(raw_data)
+    mark_conflicts = bool(numeric_warnings)
     marksheet = Marksheet.model_validate(normalized)
     marksheet.calculated = None
+    meaningful_rows = any(s.name.strip() and any(v is not None for v in
+                          (s.total, s.theory, s.practical, s.internal_assessment, s.grade, s.assessment_status))
+                          for s in marksheet.subjects)
+    if not meaningful_rows and not any(marksheet.result.model_dump().get(k) is not None
+                                       for k in ("total_obtained", "status", "cgpa", "percentage")):
+        # Preserve labeled rows with unreadable scores for manual review.
+        if not any(s.name.strip() or s.total is not None for s in marksheet.subjects):
+            raise ValueError("Extraction did not contain any recognizable academic data.")
+    if not marksheet.student_info.name and not any((marksheet.student_info.roll_no,
+             marksheet.student_info.unique_id, marksheet.student_info.enrollment_no, marksheet.student_info.index_no)):
+        numeric_warnings.append("Candidate name and identifiers are missing. Review the top of the document.")
+    for value, model, label in [(raw_data, Marksheet, "document"), (raw_data.get("student_info"), StudentInfo, "student"),
+                                (raw_data.get("result"), Result, "result")]:
+        if isinstance(value, dict) and value.keys() - model.model_fields.keys():
+            numeric_warnings.append(f"Unrecognized fields in the {label} extraction. Review the document.")
 
     # Step 1: Reconcile board identity if institutional location conflicts
     board_warnings = reconcile_board_identity(marksheet)
@@ -471,7 +489,7 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
     # Step 4: Reconcile grand total & percentage if missing or partial
     agg_warnings = reconcile_aggregate_results(marksheet)
 
-    if numeric_warnings:
+    if mark_conflicts:
         marksheet.calculated = None
     warnings = numeric_warnings + board_warnings + icse_warnings + arith_warnings + agg_warnings + check_identity(marksheet) + verify_result(marksheet.result)
     text = f"{marksheet.board or ''} {marksheet.examination or ''}"
