@@ -43,3 +43,5 @@ The pipeline still requires review before unattended import. Findings on subject
 | All compared subject total fields, including expected blanks | 60/84 (71.4%) | 79/84 (94.0%) |
 
 The updated measurements used local Gemma readings and re-applied the final OCR and validation checks to saved readings. The numeric result covers 79 printed values across 15 sheets. It does not establish 100% overall marksheet accuracy. The five remaining subject-total-field errors are on a grade-only record, where grade points were read as marks or the subject row was missed. Candidate names, student identifiers, and other columns still require their own checks.
+
+The local report includes successful predictions for all 97 existing file paths, representing 53 byte-distinct scans. Full-record accuracy was **0/10** on the ten sheets with established wider labels. On the five random sheets, every reviewed printed total matched, but only two sheets matched the reviewed subject row set exactly. The random references did not score identity fields. Production review remains required.
