@@ -23,7 +23,7 @@ const sample = {
 const extended = {
   student_info: {unique_id: '001', index_no: '002', enrollment_no: '003'},
   subjects: [{name: 'Art', code: '004', category: 'additional', term: '1', credits: 2,
-    theory: 30, practical: 20, internal_assessment: 15, total: 65, assessment_status: 'present'}],
+    theory: 30, practical: 20, internal_assessment: 15, total: 65, assessment_status: 'present', total_evidence: 'local_ocr_digits_and_words'}],
   result: {cgpa: 6.5, counting_rule: 'all'},
   calculated: {total_obtained: 65, maximum_marks: 100, percentage: '65%', basis: 'component sum'}
 }
@@ -164,7 +164,7 @@ async function main() {
     assert.equal(reviewed.calculated, null)
     assert.equal(reviewed.result.cgpa, null)
     assert.equal(reviewed.result.counting_rule, 'all')
-    assert.deepEqual(reviewed.subjects[0], {...extended.subjects[0], internal_assessment: 14})
+    assert.deepEqual(reviewed.subjects[0], {...extended.subjects[0], internal_assessment: 14, total_evidence: null})
     await render(sample, [], true)
     assert.match(await page.locator('.doc-stage object').getAttribute('data'), /^blob:/)
     assert.equal(await page.locator('.doc-stage img').count(), 0)

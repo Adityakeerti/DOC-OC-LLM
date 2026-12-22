@@ -158,7 +158,9 @@ export default function App() {
   const handleCellChange = (idx: number, key: keyof Subject, val: string) => {
     // Retain partially typed decimals. The export validates before converting them.
     const updated = dataObj.subjects?.map((row, index) =>
-      index === idx ? { ...row, [key]: val === '' ? null : val } : row
+      index === idx ? { ...row, [key]: val === '' ? null : val,
+        ...(row.total_evidence ? { total_evidence: null } : {}),
+      } : row
     )
     setMarksEdited(true)
     setDraft({
