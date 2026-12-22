@@ -4,10 +4,7 @@ import Workspace, { ExtractionResult, StudentInfo, Subject } from './Workspace'
 import Technology from './Technology'
 import Developer from './Developer'
 
-const API_BASE =
-  window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-    ? `http://${window.location.hostname}:8000`
-    : (import.meta as any).env?.VITE_API_BASE || window.location.origin;
+import { backend } from '../backend'
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<'overview' | 'workspace' | 'pipeline' | 'developer'>('overview')
@@ -32,10 +29,10 @@ export default function App() {
 
   // Timer for loading feedback
   useEffect(() => {
-    let interval: any = null
+    let interval: number | undefined
     if (loading) {
       const startTime = Date.now()
-      interval = setInterval(() => {
+      interval = window.setInterval(() => {
         setElapsedTime(Date.now() - startTime)
       }, 100)
     } else {
@@ -45,6 +42,11 @@ export default function App() {
   }, [loading])
 
   const processFile = async (selectedFile: File) => {
+    if (backend.kind === 'disabled' || (backend.external &&
+      !window.confirm(`Send this document to ${backend.destination}? It may contain personal information.`))) {
+      setLoading(false)
+      return
+    }
     setFile(selectedFile)
     const isPdfFile = selectedFile.type === 'application/pdf' || selectedFile.name.toLowerCase().endsWith('.pdf')
     setIsPdf(isPdfFile)
@@ -62,16 +64,12 @@ export default function App() {
     try {
       let resJson: ExtractionResult
 
-      // 1. If running on local server with FastAPI backend, use standard POST /process
-      if (
-        window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1' ||
-        (import.meta as any).env?.VITE_USE_LOCAL_API === 'true'
-      ) {
+      if (backend.kind === 'api') {
         const form = new FormData()
         form.append('file', selectedFile)
 
-        const response = await fetch(`${API_BASE}/process`, {
+        const response = await fetch(backend.destination, {
+          redirect: 'error',
           method: 'POST',
           body: form,
         })
@@ -83,25 +81,16 @@ export default function App() {
 
         resJson = await response.json()
       } else {
-        // 2. When deployed (e.g. Vercel), connect directly to the Hugging Face ZeroGPU Space!
         const { Client } = await import('@gradio/client')
-        const spaceName = (import.meta as any).env?.VITE_HF_SPACE || 'adityacodes404/doc-oc-ai'
-        const hfToken = (import.meta as any).env?.VITE_HF_TOKEN
-        const client = await Client.connect(spaceName, hfToken ? { token: hfToken } : {})
-        const result: any = await client.predict('/process', {
-          file_input: selectedFile,
-        })
+        const client = await Client.connect(backend.space)
+        const prediction = await client.predict('/process', { file_input: selectedFile })
+        const raw = Array.isArray(prediction.data) ? prediction.data[0] : prediction.data
+        if (raw?.error) throw new Error(String(raw.error))
+        resJson = raw
+      }
 
-        const rawData = Array.isArray(result?.data) ? result.data[0] : result?.data
-        if (rawData?.status === 'error') {
-          throw new Error(rawData.error || 'Extraction failed on Hugging Face ZeroGPU engine.')
-        }
-
-        resJson = {
-          data: rawData?.data || rawData || {},
-          warnings: rawData?.warnings || [],
-          timing: rawData?.timing || {},
-        }
+      if (!resJson?.data || typeof resJson.data !== 'object' || Array.isArray(resJson.data)) {
+        throw new Error('The extraction service returned no marksheet data.')
       }
 
       // If backend returned high-res rasterized preview (especially for PDFs or auto-rotated photos), use it!
@@ -113,8 +102,8 @@ export default function App() {
       setMarksEdited(false)
       setResult(resJson)
       setUploadCount(prev => prev + 1)
-    } catch (err: any) {
-      setError(err?.message || 'Failed to connect to DOC-OC v2 backend. Is llama-server and FastAPI running?')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to connect to the extraction service.')
     } finally {
       setLoading(false)
     }
@@ -125,10 +114,7 @@ export default function App() {
     setLoading(true)
     setError(null)
     setResult(null)
-    const sampleUrl =
-      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-        ? `${API_BASE}/dataset/${filename}`
-        : `/dataset/${filename}`
+    const sampleUrl = `/dataset/${filename}`
     setPreviewUrl(sampleUrl)
     setIsPdf(filename.toLowerCase().endsWith('.pdf'))
     try {
@@ -139,8 +125,8 @@ export default function App() {
       const blob = await resp.blob()
       const sampleFile = new File([blob], filename, { type: blob.type || 'image/jpeg' })
       await processFile(sampleFile)
-    } catch (err: any) {
-      setError(err.message || 'Error fetching sample.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error fetching sample.')
       setLoading(false)
     }
   }
@@ -163,6 +149,7 @@ export default function App() {
     const selected = e.target.files
     if (selected && selected.length > 0) {
       processFile(selected[0])
+      e.target.value = ''
     }
   }
 
@@ -230,7 +217,7 @@ export default function App() {
           ) : (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <span style={{ fontSize: 11, color: '#38bdf8', background: 'rgba(56,189,248,0.1)', padding: '4px 8px', borderRadius: 4, fontWeight: 600, border: '1px solid rgba(56,189,248,0.2)' }}>
-                Cloud Instance
+                {backend.kind === 'space' ? 'Hugging Face' : backend.kind === 'api' ? 'API' : 'Uploads disabled'}
               </span>
               <a
                 href="https://youtu.be/OsfTcbbgvao"
@@ -307,7 +294,7 @@ export default function App() {
         <div className="footer-content">
           <p>© {new Date().getFullYear()} DOC-OC v2 — Universal Indian Marksheet & Academic Credential Extraction Engine.</p>
           <p style={{ fontSize: 12, color: 'var(--color-ink-muted)' }}>
-            Offline Edge VLM Architecture • Deterministic GBNF Parsing • Self-Healing Arithmetic • Apache-2.0 License
+            Review extracted data against the original document before use.
           </p>
           <div className="footer-links">
             <a href="https://youtu.be/OsfTcbbgvao" target="_blank" rel="noopener noreferrer" className="text-link" style={{ color: '#ef4444', fontWeight: 500 }}>

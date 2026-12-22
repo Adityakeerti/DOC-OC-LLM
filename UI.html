@@ -833,10 +833,7 @@
       <button class="nav-btn" id="tab-benchmark" onclick="switchView('benchmark')">Benchmark</button>
     </nav>
     <div class="env">
-      <span>Model <b>Gemma-4-E2B (GPU 100%)</b></span>
-      <span>Engine <b>llama.cpp CUDA + FlashAttn</b></span>
-      <span>Constraint <b>C++ GBNF Grammars</b></span>
-      <span>Budget <b>0 reasoning</b></span>
+      <span id="upload-destination"></span>
     </div>
   </header>
 
@@ -1192,6 +1189,8 @@
     let extractedPayload = null, timerRef = null;
     const $ = id => document.getElementById(id);
 
+    $('upload-destination').textContent = 'Files are sent to ' + new URL(API_URL, location.href).href;
+
     function switchView(v) {
       ['playground', 'benchmark'].forEach(n => {
         $('view-' + n).classList.toggle('active', n === v);
@@ -1271,7 +1270,7 @@
 
       loaderTimer.textContent = 'Extracting…';
       try {
-        const resp = await fetch(API_URL, { method: 'POST', body: fd, signal });
+        const resp = await fetch(API_URL, { method: 'POST', body: fd, signal, redirect: 'error' });
         if (!resp.ok) {
           const e = await resp.json().catch(() => ({ detail: resp.statusText }));
           throw new Error(e.detail || resp.status);
