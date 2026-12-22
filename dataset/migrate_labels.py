@@ -52,6 +52,12 @@ def migrate(stem, data):
     rows = data["subjects"]
     if stem != "cbse_cgpa":
         rows = data["subjects"] = [row for row in rows if row["total"] is not None]
+    # Of these ten layouts, only the ICSE Class X table explicitly prints
+    # a per-subject maximum. Page totals and percentage headings do not
+    # establish a printed numeric maximum for each individual subject.
+    if stem != "10_1":
+        for row in rows:
+            row["max_marks"] = None
     if stem in {"10_1", "12_1"}:
         info["unique_id"] = info["roll_no"] = info.pop("enrollment_no")
         for row in rows:
