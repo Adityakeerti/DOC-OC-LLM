@@ -189,12 +189,6 @@ def reconcile_board_identity(marksheet: Marksheet) -> list[str]:
             warnings.append("Corrected board identity to 'Board of School Education Haryana'")
         return warnings
 
-    # 4. Karnataka Board
-    if any(k in all_text for k in ["KARNATAKA", "KSEEB", "K.S.E.E.B", "BANGALORE", "BENGALURU"]):
-        marksheet.board = "Karnataka Secondary Education Examination Board"
-        warnings.append("Grounded board identity to 'Karnataka Secondary Education Examination Board'")
-        return warnings
-
     return warnings
 
 def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
@@ -392,9 +386,6 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     Cross-check printed results without filling in absent fields.
     """
     warnings = []
-    board_text = ((marksheet.board or "") + " " + (marksheet.examination or "")).upper()
-    is_karnataka = "KARNATAKA" in board_text
-
     invalid = [f"{s.name}: mark outside valid range or invalid maximum."
                for s in marksheet.subjects if invalid_range(s)]
     if invalid:
@@ -435,9 +426,7 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
         basis = "best five by total"
     sum_obtained = sum(s.total for s in academic_subjs)
     sum_max = None
-    if is_karnataka:
-        sum_max = 625.0
-    elif all(s.max_marks is not None for s in academic_subjs):
+    if all(s.max_marks is not None for s in academic_subjs):
         sum_max = sum(s.max_marks for s in academic_subjs)
 
     curr_total = marksheet.result.total_obtained
