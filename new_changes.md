@@ -1,10 +1,10 @@
 # DOC-OC marksheet accuracy branch handoff
 
-This document covers the work on `codex/marksheet-accuracy` from the original base `75cb978` through `56fe505`. The 79 implementation, test, and documentation commits are listed below. The changes are on [the GitHub fix branch](https://github.com/Adityakeerti/DOC-OC-LLM/tree/codex/marksheet-accuracy). They were tested locally without merging into `main` or deploying to a hosted service.
+This document covers the work on `codex/marksheet-accuracy` from the original base `75cb978` through `5133c56`. The 82 prior commits are listed below. The changes are on [the GitHub fix branch](https://github.com/Adityakeerti/DOC-OC-LLM/tree/codex/marksheet-accuracy). They were tested locally without merging into `main` or deploying to a hosted service.
 
 ## Read this first
 
-- The goal is dependable unattended marksheet ingestion, with a requested accuracy target of roughly 99%. **That target remains unmet.** The latest live run matched 44 of 51 printed numeric subject totals and produced zero fully correct records among ten reviewed sheets.
+- The goal is dependable unattended marksheet ingestion, with a requested accuracy target of roughly 99%. **That target remains unmet for complete records.** The latest verification matched all 79 reviewed printed numeric subject totals and 79 of 84 expected subject-total fields (94.0%). Full-record accuracy is 0/10 on the sheets with wider reference labels.
 - The default pipeline reads the header first, transcribes fixed-position cells left to right, compares that reading with a separate full-page read, and uses local OCR to corroborate selected totals. It retains review warnings whenever the readings conflict.
 - `verification.automation_ready` is deliberately false on every extraction. Consumers must route results to review before import. HTTP 200 means the extraction completed. The `/submit` receipt records persistence of a submitted draft and its validation against the request schema.
 - Real student scans, labels, generated JSONL, and the evaluation manifest are local and Git-ignored. Only synthetic sample scans are served by this branch. Earlier Git history and the original branch still contain student files. Treat old checkouts and artifacts as private.
@@ -16,7 +16,7 @@ This document covers the work on `codex/marksheet-accuracy` from the original ba
 2. **Read the table header** · [pipeline/table.py](pipeline/table.py). The first model call reads printed header labels in visual order, with an optional row count. Recognized English and Hindi headings map to roles such as subject code, subject name, theory, practical, internal assessment, maximum, passing minimum, total, words, and grade. Unknown headings are flagged. An unusable layout leads to a flagged review read.
 3. **Read the table cells** · [pipeline/table.py](pipeline/table.py). The next call uses the detected columns and returns a fixed-width array per row. Every missing cell stays null. Pydantic and the parser enforce row shape, slot count, category, and recognized column roles. Passing minimums stay out of awarded scores. Count disagreements and unalignable or truncated replies trigger review.
 4. **Compare a full-page read** · [pipeline/extract.py](pipeline/extract.py), [pipeline/ocr_evidence.py](pipeline/ocr_evidence.py). The full-page response supplies the base result, including labeled identity and summary fields. The comparison uses uniquely matched subject names and flags disagreement on marks and rows. Positional disagreement alone never authorizes a numeric overwrite. The same configured model performs both vision reads, so their agreement does not independently verify a record.
-5. **Corroborate against local OCR** · [pipeline/ocr_evidence.py](pipeline/ocr_evidence.py). Tesseract reads the prepared image and an enlarged, higher-contrast view. A uniquely matched subject row can yield a corrected total when the printed digits and English words agree. Competing totals remain unresolved and get a warning. A missing subject code can be filled when the aligned code and the local OCR agree. The exported row can carry `total_evidence`. The Docker image includes Tesseract and English data.
+5. **Corroborate against local OCR** · [pipeline/ocr_evidence.py](pipeline/ocr_evidence.py). Tesseract reads the prepared image, a bounded higher-resolution copy when available, and enlarged or cropped views as needed. A uniquely matched subject row can yield a corrected total when the printed digits and English words agree. Competing totals remain unresolved and get a warning. [pipeline/numeric_table.py](pipeline/numeric_table.py) also checks supported numeric-only state-board tables using visible headers and row arithmetic. A missing subject code can be filled when the aligned code and the local OCR agree. The exported row can carry `total_evidence`. The Docker image includes Tesseract and English data.
 6. **Validate and present** · [pipeline/validate.py](pipeline/validate.py), [api/app.py](api/app.py), [app.py](app.py). Strict numeric parsing and Pydantic validation run after extraction. The resulting record and its review state reach the API, Gradio, and both web interfaces. React clears calculation and OCR evidence that becomes stale after edits. Both interfaces preserve the review flag in exports.
 
 ## Earlier branch changes
@@ -75,7 +75,7 @@ python benchmarks/benchmark.py /private/marksheets --replay /private/stored-json
 
 Use a new output filename for every benchmark run. Replays bypass model inference. Browser coverage lives in `frontend/tests/workspace.cjs` and `frontend/tests/deployment.cjs`. After a frontend build, run them with Playwright available to Node and a Chrome or Chromium executable. The workspace suite can run synthetic checks without the private fixtures. See [dataset/README.md](dataset/README.md) for label rules and grouped test splits.
 
-The final verification passed **74 Python tests**, browser tests with all 37 stored responses, and the local Docker build and smoke test using a real Gemma extraction of a synthetic sheet. The live GPU run processed all 37 sheets, and the saved fresh responses also passed the final upload API and review checks. All 37 live records carried warnings. The original corpus has 34 byte-distinct images. Only ten scans carry reviewed labels. No additional real student scans were downloaded.
+The layout-first verification before the subsequent OCR work passed **74 Python tests**, browser tests with all 37 stored responses, and the local Docker build and smoke test using a real Gemma extraction of a synthetic sheet. The live GPU run processed all 37 sheets, and the saved fresh responses also passed the final upload API and review checks. All 37 live records carried warnings. The original corpus has 34 byte-distinct images. Only ten scans carry reviewed labels. No additional real student scans were downloaded.
 
 | Reviewed measure | Previous GPU run | Layout-first GPU run |
 | --- | ---: | ---: |
@@ -93,18 +93,33 @@ The final verification passed **74 Python tests**, browser tests with all 37 sto
 
 Twenty-five of the 51 reviewed printed totals had OCR corroboration. All 25 matched the reviewed value. That is the observed accuracy of this subset on the development corpus. The two GPU results came from separate live runs with the same local Gemma 4 E2B GGUF model. The new run used one inference slot at first and three for the rest. The corpus was used during development and does not establish performance on unseen scans. There are no reviewed real FAIL or COMPARTMENT cases. Synthetic tests cover how the validator handles those statuses.
 
+## Latest debugging and ground-truth work
+
+The follow-up found that downscaling obscured digits, `XXX` in an earlier blank cell blocked OCR matching, and a shorter subject name could match inside a longer one. Higher-resolution OCR preserves small text. Narrow glyph corrections require the adjoining printed words to agree. Full subject labels take precedence. The parser re-reads the table region when a subject contains a suspicious page total, including a copied fraction. Supported Indian state-board numeric-only layouts can corroborate a total from recognized printed headings, subject rows, and exact row arithmetic.
+
+[benchmarks/capture_extractions.py](benchmarks/capture_extractions.py) captures one private snapshot per SHA-256 file hash. [benchmarks/groundtruth_report.py](benchmarks/groundtruth_report.py) uses these snapshots to build **`dataset/groundtruth.md`**, with links to original scans, extracted JSON, warnings, and reviewed references where available. The generated file has owner-only permissions and is Git-ignored. It contains **97 source paths and 53 byte-distinct scans** across `dataset/`, `MainDataset/`, and `TestSamples/`. The [tracked ground-truth guide](groundtruth.md) gives the commands to rebuild it. Avoid publishing the generated report or student data.
+
+| Latest reviewed measure | Before this follow-up | After source checks |
+| --- | ---: | ---: |
+| Printed numeric totals on the ten established reference sheets | 44/51 | 51/51 |
+| Printed numeric totals on five randomly selected Indian-board sheets | 16/28 | 28/28 |
+| All expected subject-total fields, including blanks | 60/84 (71.4%) | 79/84 (94.0%) |
+| Full records on the ten sheets with wider labels | 0/10 | 0/10 |
+
+The five random scans represent five boards. They were previously unreviewed and manually labeled for printed subject totals. They helped guide the fixes, which makes these diagnostic results. Only two of the five matched the entire reviewed subject row set because of extra rows. The remaining five subject-total-field mistakes came from one grade-only sheet, where some grade points appeared as marks and some rows were missed. This round passed **77 Python tests**, the original 37-sheet regression replay, and API replay of all 97 source paths with final extracted data.
+
 ## Priorities for the next agent
 
-1. **Improve evidence for the remaining marks.** The latest run misread seven numeric totals and still missed five expected blank total fields. Keep the ordered cell representation. Evaluate targeted header and row crops, PDF text coordinates, and source-supported recognition of grade-only tables. A generic crop-and-reread trial was inconclusive. Keep conflicting scores flagged until reliable evidence resolves them.
+1. **Handle grade-only sheets and surplus rows.** Distinguish grade points from printed marks, preserve academic grade-only rows, and identify co-scholastic or section rows without dropping real electives.
 2. **Ground names, IDs, and subject codes.** Use independently read label/value pairs and keep leading zeros. Names and roll numbers stayed at 6/10 and 8/10. Subject-code coverage is still the weakest score.
 3. **Build a holdout set.** Use authorized, independently reviewed scans covering more boards, layouts, image quality levels, and genuine FAIL and COMPARTMENT cases. Keep each student and duplicate scan in a single split. Compare proposed changes on the same inputs and record coverage, errors, and exact record match separately.
 4. **Keep unattended import gated.** Review the original scan before approving a draft. Any future change to `automation_ready` needs evidence for every field consumed downstream and a measured false-accept rate on a holdout set.
 
 To undo a specific pushed change, use `git revert <commit>` on the fix branch. For dependent changes, start with the latest one. Confirm the diff before reverting privacy or data-handling commits because those commits removed real files from the branch tip. Run the relevant tests and document the outcome with the revert.
 
-## Complete implementation commit index
+## Complete branch commit index
 
-The following record is chronological and excludes this handoff commit.
+The following record is chronological through `5133c56`.
 
 | Commit | Change |
 | --- | --- |
@@ -187,3 +202,6 @@ The following record is chronological and excludes this handoff commit.
 | [`54bb9d9`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/54bb9d9bd65b6e3554fa1eea42278070f9383574) | Keep a flagged review read when positional output is truncated |
 | [`08389e0`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/08389e070c9b41f03f3db945b7f53822a29e379e) | Invalidate OCR evidence after a manual score edit |
 | [`56fe505`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/56fe5058d585a8d6298ec1b0c7249af170b3e514) | Preserve review status in legacy JSON exports |
+| [`80e43f3`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/80e43f3c1fe7fc09959119fa926395ae57ceddd8) | Document marksheet accuracy branch for agent handoff |
+| [`e5373ab`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/e5373abd09fd49ec46d9974e2450a2065c500c77) | Corroborate Indian board score columns and add private ground-truth reports |
+| [`5133c56`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/5133c561cb9f18bab46e31ca24f954643abe0a79) | Record corpus coverage and distinguish score accuracy from full records |
