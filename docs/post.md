@@ -10,7 +10,7 @@ Earlier versions of the project relied on a traditional document-extraction pipe
 
 It worked, but the pipeline became increasingly brittle as document layouts changed across boards and document formats.
 
-For DOC-OC V2, I moved the core extraction step to a local VLM running entirely on a consumer GPU.
+For DOC-OC, I moved the core extraction step to a local VLM running entirely on a consumer GPU.
 
 The goal was simple: reduce latency while making the extraction pipeline more robust across different document layouts.
 
@@ -18,51 +18,26 @@ The goal was simple: reduce latency while making the extraction pipeline more ro
 
 **1. Inference optimization**
 
-The initial VLM implementation was taking around 27–30 seconds per document.
-
-Profiling the inference path revealed that the model was spending the vast majority of its time generating internal reasoning traces (>1,500 conversational tokens) before emitting structured data. For an extraction task, this is pure latency overhead.
-
-By suppressing reasoning tokens (`--reasoning-budget 0` in llama.cpp), offloading all transformer layers to the GPU, and enabling FlashAttention, warm inference dropped down to ~6.3s per page on an RTX 4050 6GB.
+I experimented with reasoning controls, GPU layer offloading and FlashAttention in llama.cpp. To tell which changes help, I need to compare them on the same pages with warm and cold runs recorded separately.
 
 **2. Constrained structured generation (C++ GBNF)**
 
-A VLM can visually parse a document correctly and still produce an invalid JSON response—emitting markdown wrappers, trailing commas, or numbers with leading zeros (e.g. `077`) that break standard JSON parsers as illegal octals.
+A VLM can visually parse a document correctly and still produce an invalid JSON response. For example, a printed mark like 077 needs to be encoded as a string or converted to 77.
 
-Instead of relying on prompt engineering and hoping the model complies, I integrated formal GBNF (GGML BNF) grammar constraints directly into llama.cpp.
+I used llama.cpp's schema-constrained generation to limit invalid token choices. A well-formed response still needs review. Swapping candidate and parent names can produce perfectly valid JSON.
 
-During autoregressive generation, the sampler evaluates the grammar's state machine and applies logit masking at each decoding step. Any token that would violate valid JSON syntax or our defined schema has its probability forced to zero before sampling. This moves structural reliability from prompt engineering directly into the C++ decoding loop.
+**3. Image resolution**
 
-**3. Visual token optimization**
+Reducing image size can lower the cost of processing visual tokens. A missing digit in a school identifier can outweigh that saving. I compare identifier matches and individual marks at different resolutions, alongside latency.
 
-Image resolution dictates the visual token count passed into the multimodal projector, which directly impacts Time-to-First-Token (TTFT) and memory bandwidth.
+**4. Layer profiling**
 
-Passing full-resolution scans generated an excessive number of visual patch tokens without yielding additional OCR accuracy.
+One experiment needed a correction. My initial script measured similarity between encoded weight bytes. It could not tell me whether any layer was redundant. The new profiler can inspect changes in hidden states for a local model and document image. A pruning decision would need a separate test of what happens after removing a layer.
 
-I benchmarked multiple resolutions and applied proportional Lanczos downsampling capped at 1200px. This preserved high-frequency character edges and micro-text on watermarked marksheets while reducing visual tokens by ~43%, significantly cutting prefill time without information loss.
+### What I learned
 
-**4. Model architecture & ShortGPT redundancy analysis**
+A document pipeline needs separate measurements for completion, correctly extracted fields and validator changes. Looking at all three makes it easier to see when postprocessing hides a transcription error.
 
-To investigate whether model compression could reduce inference cost further, I implemented ShortGPT's Block Influence (BI) metric, measuring layer-to-layer cosine similarity and angular distance across all 35 transformer blocks.
+[Project code and engineering notes](https://github.com/Adityakeerti/DOC-OC-LLM)
 
-The analysis revealed significant representation redundancy in the middle layers, peaking at blocks 14 and 15 (cosine similarity 0.895, angular distance 0.147).
-
-However, inspecting the tensor layout before pruning revealed critical architectural constraints: Gemma uses Per-Layer Embeddings (PLE) across layers in unified matrices (`per_layer_token_embd.weight`) alongside shared sliding-window KV attention heads. Pruning middle blocks risks breaking tensor indexing and KV-cache alignment in quantized formats.
-
-Given that runtime optimizations had already brought latency down to ~6.3s, keeping the base architecture intact avoided destabilizing the quantized weights for marginal gain.
-
-### Current result
-
-~27–30s → ~6.3s warm inference
-RTX 4050 6GB (~3.2 GB VRAM consumed)
-Fully local / offline inference
-100% schema validity via GBNF constrained decoding
-No per-page cloud OCR cost
-
-What I've found most interesting is that getting a VLM to work is only the beginning.
-
-A large part of the engineering is in profiling the inference path, controlling decoding at the logit level, managing visual token budgets, and understanding what the model and runtime are actually doing underneath.
-
-Code, benchmarks, and engineering logs:
-https://github.com/Adityakeerti/DOC-OC-LLM
-
-#MachineLearning #VLM #LLM #ComputerVision #EdgeAI #CUDA #OpenSource #AIEngineering
+#MachineLearning #VLM #ComputerVision #EdgeAI #OpenSource
