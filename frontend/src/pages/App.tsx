@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import Home from './Home'
-import Workspace, { ExtractionResult } from './Workspace'
+import Workspace, { ExtractionResult, StudentInfo, Subject } from './Workspace'
 import Technology from './Technology'
 import Developer from './Developer'
 
@@ -166,59 +166,28 @@ export default function App() {
     }
   }
 
-  const dataObj: any = draft ?? result?.data ?? {}
-  const studentInfo = dataObj.student_info || {}
-  const resultInfo = typeof dataObj.result === 'object' && dataObj.result !== null ? dataObj.result : {}
-  const status = typeof dataObj.result === 'string' ? dataObj.result : resultInfo.status
+  const dataObj = draft ?? result?.data ?? {}
 
-  const localInfo = {
-    student_name: studentInfo.name || dataObj.student_name || '',
-    dob: studentInfo.dob || '',
-    roll_number: studentInfo.roll_no || dataObj.roll_number || '',
-    father_name: studentInfo.father_name || dataObj.father_name || '',
-    mother_name: studentInfo.mother_name || dataObj.mother_name || '',
-    institution_name: studentInfo.school_name || dataObj.institution_name || '',
-    board_name: dataObj.board || dataObj.board_name || '',
-    examination_year: dataObj.examination || dataObj.examination_year || '',
-    total_obtained: resultInfo.total_obtained ?? dataObj.total_obtained,
-    max_marks: resultInfo.maximum_marks ?? dataObj.max_marks,
-    percentage: resultInfo.percentage ?? dataObj.percentage ?? '',
-    result: typeof status === 'string' ? status : '',
-  }
-
-  const rawSubjects = dataObj.subjects || []
-  const localSubjects = rawSubjects.map((s: any) => ({
-    name: s.name,
-    marks_theory: s.marks_theory ?? s.theory,
-    marks_practical: s.marks_practical ?? s.practical,
-    total_obtained: s.total_obtained ?? s.total,
-    max_marks: s.max_marks,
-    grade: s.grade || '',
-  }))
-
-  const handleCellChange = (idx: number, key: string, val: string) => {
-    const field = ({ marks_theory: 'theory', marks_practical: 'practical', total_obtained: 'total' } as Record<string, string>)[key] ?? key
-    const numeric = ['theory', 'practical', 'total', 'max_marks'].includes(field)
+  const handleCellChange = (idx: number, key: keyof Subject, val: string) => {
     // Retain partially typed decimals. The export validates before converting them.
-    const updated = rawSubjects.map((row: any, index: number) =>
-      index === idx ? { ...row, [field]: val === '' ? null : val } : row
+    const updated = dataObj.subjects?.map((row, index) =>
+      index === idx ? { ...row, [key]: val === '' ? null : val } : row
     )
-    const invalidate = numeric || field === 'name'
-    if (invalidate) setMarksEdited(true)
+    setMarksEdited(true)
     setDraft({
       ...dataObj,
       subjects: updated,
-      result: invalidate
-        ? { ...resultInfo, total_obtained: null, maximum_marks: null, percentage: null }
-        : resultInfo,
+      calculated: null,
+      result: dataObj.result && {
+        ...dataObj.result, total_obtained: null, maximum_marks: null, percentage: null, cgpa: null,
+      },
     })
   }
 
-  const handleInfoChange = (key: string, val: string) => {
-    const field = ({ student_name: 'name', roll_number: 'roll_no', institution_name: 'school_name' } as Record<string, string>)[key] ?? key
-    setDraft(key === 'result'
-      ? { ...dataObj, result: { ...resultInfo, status: val } }
-      : { ...dataObj, student_info: { ...studentInfo, [field]: val } })
+  const handleInfoChange = (key: keyof StudentInfo | 'status', val: string) => {
+    setDraft(key === 'status'
+      ? { ...dataObj, result: { ...dataObj.result, status: val || null } }
+      : { ...dataObj, student_info: { ...dataObj.student_info, [key]: val || null } })
   }
 
   return (
@@ -311,11 +280,8 @@ export default function App() {
             error={error}
             result={result && draft ? { ...result, data: draft } : result}
             marksEdited={marksEdited}
-            detectedBoard={localInfo.board_name}
             editable={editable}
             setEditable={setEditable}
-            localSubjects={localSubjects}
-            localInfo={localInfo}
             processFile={processFile}
             runSample={runSample}
             onDragOver={onDragOver}

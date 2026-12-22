@@ -941,7 +941,14 @@
               </div>
               <div class="fields">
                 <div class="field"><span>Candidate name</span><b id="info-name">–</b></div>
-                <div class="field"><span>Roll number / Unique ID</span><b class="num" id="info-roll" style="color: var(--accent); font-size: 14px;">–</b></div>
+                <div class="field"><span>Roll number</span><b class="num" id="info-roll" style="color: var(--accent); font-size: 14px;">–</b></div>
+                <div class="field"><span>Unique ID</span><b id="info-unique">–</b></div>
+                <div class="field"><span>Index number</span><b id="info-index">–</b></div>
+                <div class="field"><span>Enrollment number</span><b id="info-enrollment">–</b></div>
+                <div class="field"><span>Birth date</span><b id="info-dob">–</b></div>
+                <div class="field"><span>CGPA</span><b id="info-cgpa">–</b></div>
+                <div class="field"><span>Counting rule</span><b id="info-rule">–</b></div>
+                <div class="field wide"><span>Calculated total</span><b id="info-calculated">–</b></div>
                 <div class="field"><span>Father or guardian</span><b id="info-father">–</b></div>
                 <div class="field"><span>Mother</span><b id="info-mother">–</b></div>
                 <div class="field wide"><span>Institution</span><b id="info-school">–</b></div>
@@ -958,6 +965,7 @@
                     <th>Subject</th>
                     <th class="r">Theory</th>
                     <th class="r">Practical</th>
+                    <th class="r">IA</th>
                     <th class="r">Total</th>
                     <th class="r">Max</th>
                     <th class="c">Grade</th>
@@ -1318,6 +1326,16 @@
       $('info-board').textContent = d.board || 'Board';
       $('info-name').textContent = si.name || '–';
       $('info-roll').textContent = si.roll_no || '–';
+      $('info-unique').textContent = si.unique_id ?? '–';
+      $('info-index').textContent = si.index_no ?? '–';
+      $('info-enrollment').textContent = si.enrollment_no ?? '–';
+      $('info-dob').textContent = si.dob ?? '–';
+      $('info-cgpa').textContent = d.result?.cgpa ?? '–';
+      $('info-rule').textContent = d.result?.counting_rule ?? '–';
+      const calc = d.calculated;
+      $('info-calculated').textContent = calc
+        ? `${calc.total_obtained} / ${calc.maximum_marks ?? '–'} (${calc.percentage ?? '–'}) · ${calc.basis}`
+        : '–';
       $('info-father').textContent = si.father_name || '–';
       $('info-mother').textContent = si.mother_name || '–';
       $('info-school').textContent = si.school_name || '–';
@@ -1328,9 +1346,11 @@
       $('subject-count').textContent = subjects.length + (subjects.length === 1 ? ' subject' : ' subjects');
       subjects.forEach(s => {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td><strong>${esc(s.name)}</strong></td>
-      <td class="r num">${s.theory ?? '–'}</td><td class="r num">${s.practical ?? '–'}</td>
-      <td class="r num"><strong>${s.total ?? '–'}</strong></td><td class="r num">${s.max_marks ?? '–'}</td>
+        const details = [s.code, s.category, s.term, s.assessment_status, s.credits != null ? `${s.credits} credits` : null];
+        tr.innerHTML = `<td><strong>${esc(s.name)}</strong><br>${details.filter(Boolean).map(esc).join(' · ')}</td>
+      <td class="r num">${esc(s.theory ?? '–')}</td><td class="r num">${esc(s.practical ?? '–')}</td>
+      <td class="r num">${esc(s.internal_assessment ?? '–')}</td>
+      <td class="r num"><strong>${esc(s.total ?? '–')}</strong></td><td class="r num">${esc(s.max_marks ?? '–')}</td>
       <td class="c"><span class="tag ${s.grade ? 'info' : ''}">${esc(s.grade) || '–'}</span></td>`;
         tbody.appendChild(tr);
       });
@@ -1369,7 +1389,7 @@
     }
 
     function esc(s) {
-      if (!s) return '';
+      if (s == null) return '';
       return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
     }
   </script>
