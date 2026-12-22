@@ -23,9 +23,8 @@ from PIL import Image
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
-API_URL = os.environ.get("VLM_API_URL", "http://localhost:8080/v1/chat/completions")
-API_KEY = os.environ.get("VLM_API_KEY", "")
-TIMEOUT = float(os.environ.get("VLM_TIMEOUT", "120.0"))  # seconds
+DEFAULT_API_URL = "http://localhost:8080/v1/chat/completions"
+MAX_OUTPUT_TOKENS = 4096
 
 
 # ── JSON Schema Constraint ────────────────────────────────────────────────────
@@ -239,7 +238,7 @@ def extract_inprocess(image: Image.Image) -> dict:
     with torch.no_grad():
         generated_ids = _INPROCESS_MODEL.generate(
             **inputs,
-            max_new_tokens=2048,
+            max_new_tokens=MAX_OUTPUT_TOKENS,
             do_sample=False,
         )
 
@@ -260,19 +259,18 @@ def extract_inprocess(image: Image.Image) -> dict:
 
 # ── Main Function ─────────────────────────────────────────────────────────────
 
+def selected_backend() -> str:
+    backend = os.getenv("VLM_BACKEND", "http").strip().lower()
+    if backend not in {"http", "transformers"}:
+        raise ValueError("VLM_BACKEND must be http or transformers.")
+    return backend
+
+
 def extract(image: Image.Image) -> dict:
-    """
-    Extract structured marksheet data from image.
-    
-    1. If in-process model is active (ZeroGPU Space), uses native CUDA inference.
-    2. Otherwise queries external OpenAI-compatible endpoint (local llama-server).
-    3. Falls back gracefully between both modes.
-    """
-    # 1. Prefer in-process model if already loaded (ZeroGPU cloud environment)
-    if _INPROCESS_MODEL is not None:
+    """Run extraction on the configured backend."""
+    if selected_backend() == "transformers":
         return extract_inprocess(image)
 
-    # 2. Try HTTP API (local llama-server or remote VLM_API_URL)
     b64 = image_to_base64(image)
     payload = {
         "messages": [
@@ -303,19 +301,14 @@ def extract(image: Image.Image) -> dict:
         },
         "temperature": 0,
         "seed": 42,
-        "max_tokens": 4096,
+        "max_tokens": MAX_OUTPUT_TOKENS,
     }
 
-    headers = {}
-    if API_KEY:
-        headers["Authorization"] = f"Bearer {API_KEY}"
-
-    try:
-        response = httpx.post(API_URL, json=payload, headers=headers, timeout=TIMEOUT)
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
-        content = clean_json_response(content)
-        return json.loads(content)
-    except (httpx.ConnectError, httpx.TimeoutException):
-        # 3. If external API is unreachable, try in-process ZeroGPU inference
-        return extract_inprocess(image)
+    key = os.getenv("VLM_API_KEY", "")
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    url = os.getenv("VLM_API_URL", DEFAULT_API_URL)
+    timeout = float(os.getenv("VLM_TIMEOUT", "120"))
+    response = httpx.post(url, json=payload, headers=headers, timeout=timeout)
+    response.raise_for_status()
+    content = response.json()["choices"][0]["message"]["content"]
+    return json.loads(clean_json_response(content))
