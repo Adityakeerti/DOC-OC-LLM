@@ -180,3 +180,14 @@ class ValidationTests(unittest.TestCase):
         sheet, warnings = read(row("X", "71/75", maximum=100))
         self.assertEqual(sheet.subjects[0].max_marks, 100)
         self.assertTrue(any("conflicting maxima" in message for message in warnings))
+
+    def test_identity_checks_keep_historical_ids(self):
+        student = {"roll_no": "0012345", "dob": "31/02/2008"}
+        _, warnings = read(row("X", 80, grade="AB"), board="CBSE", examination="Class X 2024", student_info=student)
+        self.assertTrue(any("roll number" in m for m in warnings))
+        self.assertTrue(any("calendar" in m for m in warnings))
+        self.assertTrue(any("grade" in m for m in warnings))
+        sheet, warnings = read(row("X", 80), board="CBSE", examination="Class X 2008",
+                               student_info={**student, "dob": "29/02/2008"})
+        self.assertEqual(sheet.student_info.roll_no, "0012345")
+        self.assertFalse(any("roll number" in m for m in warnings))
