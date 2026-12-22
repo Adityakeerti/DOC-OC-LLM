@@ -43,8 +43,9 @@ class TablePipelineTests(unittest.TestCase):
         self.assertEqual(corrected["subjects"][0]["code"], "001")
         for text in ["001 English 065 012 077 SEVENTY EIGHT", "002 English Literature 065 012 077 SEVENTY SEVEN"]:
             self.assertEqual(apply_ocr_totals(raw, text)["subjects"][0]["total"], "100")
-        self.assertEqual(apply_ocr_totals(raw, "English 77 SEVENTY SEVEN\nEnglish 78 SEVENTY EIGHT")
-                         ["subjects"][0]["total"], "100")
+        conflict = apply_ocr_totals(raw, "English 77 SEVENTY SEVEN\nEnglish 78 SEVENTY EIGHT")
+        self.assertEqual(conflict["subjects"][0]["total"], "100")
+        self.assertTrue(any("competing totals" in warning for warning in conflict["_layout_warnings"]))
         sheet, warnings = validate(corrected)
         self.assertEqual(sheet.subjects[0].total, 77)
         self.assertTrue(warnings)

@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .validate import _clean_numeric, marks_in_words, parse_icse_grade_marks
 
@@ -27,7 +27,7 @@ def normal_label(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text.casefold()).split())
 
 
-def row_total(label: str, lines: list[str]) -> int | None:
+def corroborated_values(label: str, lines: list[str]) -> set[int]:
     candidates = set()
     name_pattern = re.compile(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])")
     for line in lines:
@@ -43,7 +43,7 @@ def row_total(label: str, lines: list[str]) -> int | None:
                 described = parse_icse_grade_marks(words)
             if described == int(digits):
                 candidates.add(int(digits))
-    return next(iter(candidates)) if len(candidates) == 1 else None
+    return candidates
 
 
 def printed_code(label: str, lines: list[str]) -> str | None:
@@ -85,9 +85,12 @@ def apply_ocr_totals(data: dict, text: str, aligned: dict | None = None) -> dict
         code = printed_code(name, lines)
         if code is not None and code == alternate.get("code") and not row.get("code"):
             row["code"] = code
-        total = row_total(name, lines)
-        if total is None:
+        totals = corroborated_values(name, lines)
+        if len(totals) > 1:
+            warnings.append(f"Subject row {index}: local OCR found competing totals. Review the source.")
+        if len(totals) != 1:
             continue
+        total = next(iter(totals))
         previous = row.get("total")
         if previous is not None and str(previous).strip().upper() in {"AB", "ABSENT", "EX", "EXEMPT"}:
             continue
@@ -130,22 +133,32 @@ def reconcile_readings(general: dict, aligned: dict | None, layout_warnings: lis
     return result
 
 
+def read_ocr(binary: str, image: Image.Image, segmentation: str) -> str:
+    buf = BytesIO()
+    image.save(buf, format="PNG")
+    try:
+        scan = subprocess.run(
+            [binary, "stdin", "stdout", "--psm", segmentation, "-l", "eng"],
+            input=buf.getvalue(), capture_output=True, timeout=15, check=False,
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if scan.returncode or len(scan.stdout) > 128_000:
+        return ""
+    return scan.stdout.decode("utf-8", errors="replace")
+
+
 def corroborate_totals(data: dict, image: Image.Image, aligned: dict | None = None) -> dict:
     if os.getenv("VLM_OCR_EVIDENCE", "1") == "0":
         return data
     binary = shutil.which("tesseract")
     if not binary:
         return data
-    buf = BytesIO()
-    image.save(buf, format="PNG")
-    try:
-        scan = subprocess.run(
-            [binary, "stdin", "stdout", "--psm", "6", "-l", "eng"],
-            input=buf.getvalue(), capture_output=True, timeout=15, check=False,
-            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return data
-    if scan.returncode or len(scan.stdout) > 128_000:
-        return data
-    return apply_ocr_totals(data, scan.stdout.decode("utf-8", errors="replace"), aligned)
+    original = read_ocr(binary, image, "6")
+    scale = 2400 / max(image.size)
+    contrast = ImageOps.autocontrast(image.convert("L"))
+    shape = (max(1, round(scale * image.width)), max(1, round(scale * image.height)))
+    enhanced = contrast.resize(shape, Image.Resampling.LANCZOS)
+    alternate = read_ocr(binary, enhanced, "4")
+    return apply_ocr_totals(data, original + "\n" + alternate, aligned)
