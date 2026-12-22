@@ -394,6 +394,8 @@ def repeated_score_column(subjects: list[Subject], result: Result) -> Optional[s
         return None
     if (score, maximum) == (result.total_obtained, result.maximum_marks):
         return "Every subject repeats the printed grand total and maximum. Check the score columns."
+    if score > 200 and maximum > 200:
+        return "Every subject repeats the same unusually high score and maximum. Check for a copied grand total."
     grades = {s.grade.strip().casefold() for s in subjects if s.grade and s.grade.strip()}
     if score == maximum and len(grades) > 1:
         return "Every subject score equals its maximum but the grades differ. Check the score columns."

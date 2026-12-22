@@ -221,3 +221,9 @@ class ValidationTests(unittest.TestCase):
                               result={"total_obtained": 360, "maximum_marks": 500})
         self.assertTrue(any("repeats the printed grand total" in message for message in warnings))
         self.assertIsNone(sheet.calculated)
+
+    def test_repeated_high_aggregate_without_result_fields_is_flagged(self):
+        sheet, warnings = read(*(row(name, 360, maximum=500) for name in "ABC"))
+        self.assertIsNone(sheet.calculated)
+        self.assertTrue(any("copied grand total" in message for message in warnings))
+        self.assertEqual(len(sheet.subjects), 3)
