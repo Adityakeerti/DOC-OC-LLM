@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { backend } from '../backend'
 
 type Mark = number | string | null
 
@@ -226,6 +227,10 @@ export default function Workspace({
             <div>
               <h2 className="display-lg">Marksheet review</h2>
               <p className="tile-lead">Upload one document and compare the extracted fields with the original.</p>
+              <p style={{ marginTop: 12, overflowWrap: 'anywhere' }}>
+                {backend.kind !== 'disabled' && 'Files are sent to '}<strong>{backend.destination}</strong>
+                {backend.external && '. You will be asked to confirm each external upload.'}
+              </p>
             </div>
           </div>
 
@@ -237,7 +242,7 @@ export default function Workspace({
           )}
 
           {/* ── IDLE / DROPZONE & SAMPLES ── */}
-          {!loading && !result && (
+          {backend.kind !== 'disabled' && !loading && !result && (
             <>
               {/* Dropzone Container */}
               <div className="dropzone-container" style={{ marginTop: 20 }}>

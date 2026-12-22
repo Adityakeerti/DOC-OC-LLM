@@ -87,7 +87,7 @@ async function main() {
     let response
     await page.route('**/*', route => {
       const u = new URL(route.request().url())
-      if (u.hostname !== 'localhost') return route.abort()
+      if (u.origin !== 'http://192.168.1.10:8000') return route.abort()
       if (u.pathname === '/process') return route.fulfill({json: response})
       if (u.pathname === '/' || u.pathname.startsWith('/assets/')) {
         return route.fulfill({path: path.join(dist, u.pathname === '/' ? 'index.html' : u.pathname)})
@@ -96,8 +96,9 @@ async function main() {
     })
     async function render(data, warnings = ['Check subject marks', 'Check identity'], pdf = false) {
       response = { data, warnings, image_preview: pdf ? undefined : 'data:image/png;base64,AA==' }
-      await page.goto('http://localhost:8000/')
+      await page.goto('http://192.168.1.10:8000/')
       await page.getByRole('button', {name: 'Workspace', exact: true}).click()
+      assert.match(await page.locator('body').innerText(), /Files are sent to http:\/\/192\.168\.1\.10:8000\/process/)
       await page.locator('input[type=file]').setInputFiles({
         name: pdf ? 'test.pdf' : 'test.jpg', mimeType: pdf ? 'application/pdf' : 'image/jpeg',
         buffer: Buffer.from(pdf ? '%PDF-1.4\n%%EOF' : 'stub')
