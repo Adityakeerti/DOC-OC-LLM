@@ -162,5 +162,9 @@ def prepare(input_data, *, page_number: int | None = None) -> Image.Image:
         image = _prepare_photo(input_data)
     else:
         image = load_image(str(input_data), page_number)
-    return resize(image)
+    prepared = resize(image)
+    if prepared is not image:
+        # Keep extra resolution for local OCR without enlarging the model request.
+        prepared.info["_ocr_image"] = resize(image, max_dim=2600)
+    return prepared
 

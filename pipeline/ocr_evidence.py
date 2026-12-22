@@ -9,6 +9,7 @@ import subprocess
 
 from PIL import Image, ImageOps
 
+from .numeric_table import apply_numeric_table
 from .validate import _clean_numeric, marks_in_words, parse_icse_grade_marks
 
 
@@ -20,20 +21,33 @@ NUMBER_WORD = (
     r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred"
 )
 WORDS = rf"(?:{NUMBER_WORD})(?:[ -]+(?:{NUMBER_WORD})){{0,2}}"
-NUMERIC_CELLS = re.compile(rf"^\s+(?:[0-9]{{1,3}}\s+){{0,5}}([0-9]{{1,3}})\s+({WORDS})(?=\s|$)")
+# Recognize common OCR glyph confusions only in the score next to independently
+# readable number words. A component slot may also contain a printed blank marker.
+DIGIT_GLYPHS = str.maketrans({"o": "0", "q": "0", "i": "1", "l": "1",
+                             "z": "2", "s": "5"})
+SCORE_TOKEN = r"[0-9oqilzs]{1,3}"
+COMPONENT_TOKEN = r"(?:[0-9oqilzs]{1,4}|x{2,4}|x(?:k|x){2,3}|[-.]{1,3})"
+NUMERIC_CELLS = re.compile(
+    rf"^\s+(?:{COMPONENT_TOKEN}\s+){{0,5}}({SCORE_TOKEN})\s+({WORDS})(?=\s|$)"
+)
+
 
 
 def normal_label(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text.casefold()).split())
 
 
-def corroborated_values(label: str, lines: list[str]) -> set[int]:
+def corroborated_values(label: str, lines: list[str], subject_names=()) -> set[int]:
     candidates = set()
     name_pattern = re.compile(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])")
+    enclosing = [name for name in subject_names if name.endswith(" " + label)]
     for line in lines:
-        # Normalise borders without translating OCR-confused digits such as O or I.
+        # Keep digit-like tokens intact until the words check succeeds.
         normalized = " " + " ".join(re.sub(r"[^a-z0-9.+-]+", " ", line.casefold()).split())
         for name in name_pattern.finditer(normalized):
+            prefix = normalized[:name.end()]
+            if any(prefix.endswith(" " + longer) for longer in enclosing):
+                continue
             cells = NUMERIC_CELLS.match(normalized[name.end():])
             if not cells:
                 continue
@@ -41,8 +55,11 @@ def corroborated_values(label: str, lines: list[str]) -> set[int]:
             described = marks_in_words(words)
             if described is None:
                 described = parse_icse_grade_marks(words)
-            if described == int(digits):
-                candidates.add(int(digits))
+            if not any(ch.isdigit() for ch in digits):
+                continue
+            number = int(digits.translate(DIGIT_GLYPHS))
+            if described == number:
+                candidates.add(number)
     return candidates
 
 
@@ -85,7 +102,7 @@ def apply_ocr_totals(data: dict, text: str, aligned: dict | None = None) -> dict
         code = printed_code(name, lines)
         if code is not None and code == alternate.get("code") and not row.get("code"):
             row["code"] = code
-        totals = corroborated_values(name, lines)
+        totals = corroborated_values(name, lines, names)
         if len(totals) > 1:
             warnings.append(f"Subject row {index}: local OCR found competing totals. Review the source.")
         if len(totals) != 1:
@@ -155,10 +172,53 @@ def corroborate_totals(data: dict, image: Image.Image, aligned: dict | None = No
     binary = shutil.which("tesseract")
     if not binary:
         return data
-    original = read_ocr(binary, image, "6")
-    scale = 2400 / max(image.size)
-    contrast = ImageOps.autocontrast(image.convert("L"))
-    shape = (max(1, round(scale * image.width)), max(1, round(scale * image.height)))
+    source = image.info.get("_ocr_image", image)
+    original = read_ocr(binary, source, "6")
+    original = read_ocr(binary, image, "6") + "\n" + original if source is not image else original
+    scale = 2400 / max(source.size)
+    contrast = ImageOps.autocontrast(source.convert("L"))
+    shape = (max(1, round(scale * source.width)), max(1, round(scale * source.height)))
     enhanced = contrast.resize(shape, Image.Resampling.LANCZOS)
     alternate = read_ocr(binary, enhanced, "4")
-    return apply_ocr_totals(data, original + "\n" + alternate, aligned)
+    evidence = original + "\n" + alternate
+    corrected = apply_ocr_totals(data, evidence, aligned)
+    rows = corrected.get("subjects")
+    if isinstance(rows, list) and any(
+        isinstance(row, dict) and (_clean_numeric(str(row.get("total")).partition("/")[0]) or 0) > 200
+        and not row.get("total_evidence") for row in rows
+    ):
+        # Some state tables put the printed grand total to the right of every
+        # subject. Re-read the score cells without the surrounding page clutter.
+        width, height = source.size
+        extra = []
+        for top, bottom in ((.46, .73), (.52, .81)):
+            crop = source.crop((round(width * .03), round(height * top),
+                                round(width * .97), round(height * bottom)))
+            size = (1200, max(1, round(1200 * crop.height / max(crop.width, 1))))
+            extra.append(read_ocr(binary, crop.resize(size, Image.Resampling.LANCZOS), "6"))
+        corrected = apply_ocr_totals(data, evidence + "\n" + "\n".join(extra), aligned)
+    board = str(data.get("board") or "").casefold()
+    if not re.search(r"haryana|हरियाणा|bseh|uttar pradesh|upmsp|उत्तर प्रदेश|high school and intermediate", board):
+        return corrected
+
+    # Isolate horizontal text rows from the certificate header and decorative footer.
+    width, height = source.size
+    views = [(original,), (alternate,)]
+    for top, bottom in ((0.46, 0.73), (0.52, 0.81), (0.48, 0.81)):
+        region = source.crop((round(width * .03), round(height * top),
+                              round(width * .97), round(height * bottom)))
+        if min(region.size) < 2:
+            continue
+        crop_width = 1200
+        size = (crop_width, max(1, round(crop_width * region.height / region.width)))
+        color = region.resize(size, Image.Resampling.LANCZOS)
+        gray = ImageOps.autocontrast(region.convert("L")).resize(size, Image.Resampling.LANCZOS)
+        versions = [read_ocr(binary, color, "6"), read_ocr(binary, gray, "6")]
+        if re.search(r"uttar pradesh|upmsp|उत्तर प्रदेश|high school and intermediate", board):
+            # A monochrome view can separate faint ink from a patterned background.
+            wide = ImageOps.autocontrast(region.convert("L")).resize(
+                (1900, max(1, round(1900 * region.height / region.width))), Image.Resampling.LANCZOS
+            )
+            versions.append(read_ocr(binary, wide.point(lambda px: 255 if px >= 180 else 0), "6"))
+        views.append(tuple(versions))
+    return apply_numeric_table(corrected, views)

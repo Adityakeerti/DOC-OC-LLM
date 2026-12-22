@@ -58,3 +58,6 @@ TestSamples/
 
 # Rebuild this local index from private scans.
 /dataset/manifest.json
+
+# Private per-sheet comparison and extracted student data.
+/dataset/groundtruth.md
