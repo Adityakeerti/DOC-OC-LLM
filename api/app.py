@@ -23,6 +23,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
+from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -106,12 +107,24 @@ SAMPLES = {
 }
 
 
+def installed_sample(path: Path) -> bool:
+    """A checkout with Git LFS pointer text must not advertise broken demos."""
+    if not path.is_file() or path.is_symlink():
+        return False
+    try:
+        with Image.open(path, formats=["PNG"]) as image:
+            image.verify()
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return False
+    return True
+
+
 @app.get("/dataset/{filename}")
 async def sample_document(filename: str):
     if filename not in SAMPLES:
         raise HTTPException(status_code=404)
     path = SAMPLE_DIR / filename
-    if not path.is_file() or path.is_symlink():
+    if not installed_sample(path):
         raise HTTPException(status_code=404)
     return FileResponse(path, media_type="image/png")
 
@@ -247,7 +260,7 @@ async def list_samples():
     return [
         {"name": label, "board": board, "file": name, "url": f"/dataset/{name}"}
         for name, (label, board) in SAMPLES.items()
-        if (SAMPLE_DIR / name).is_file() and not (SAMPLE_DIR / name).is_symlink()
+        if installed_sample(SAMPLE_DIR / name)
     ]
 
 
