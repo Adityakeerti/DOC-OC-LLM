@@ -191,3 +191,12 @@ class ValidationTests(unittest.TestCase):
                                student_info={**student, "dob": "29/02/2008"})
         self.assertEqual(sheet.student_info.roll_no, "0012345")
         self.assertFalse(any("roll number" in m for m in warnings))
+
+    def test_empty_extraction_is_an_error(self):
+        for payload in ({}, {"student_info": {"name": "Sample Candidate"}},
+                        {"subjects": [], "result": {}}):
+            with self.assertRaises(ValueError):
+                validate(payload)
+        sheet, notices = read(row("X", 85), student_info={"enrollment_number": "000012"})
+        self.assertEqual(sheet.subjects[0].total, 85)
+        self.assertTrue(any("Unrecognized" in m for m in notices))
