@@ -99,3 +99,8 @@ class ValidationTests(unittest.TestCase):
             self.assertTrue(any("component" in m for m in notices))
             self.assertIsNone(sheet.calculated)
         self.assertFalse(any("component" in m for m in read(row("X", 80, 55, 20, internal_assessment=5))[1]))
+
+    def test_full_score_on_state_board(self):
+        for board in ("Haryana", "Karnataka"):
+            s = read(row("X", 100, 70, 30), board=board)[0].subjects[0]
+            self.assertEqual((s.theory, s.practical, s.total), (70, 30, 100))

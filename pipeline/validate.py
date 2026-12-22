@@ -398,15 +398,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
                 subj.max_marks = 100.0
                 warnings.append(f"{subj.name}: Corrected inflated total to score {subj.total}")
 
-        # Single-Score Board: If Total was filled with 100 (Max Marks) and Theory has the actual score
-        if (is_haryana or is_karnataka) and subj.total in [100.0, 125.0] and subj.theory is not None and subj.theory < subj.total:
-            subj.max_marks = subj.total
-            subj.total = subj.theory
-            subj.theory = None
-            subj.practical = None
-            warnings.append(f"{subj.name}: Single-score board: Set Total to scored marks {subj.total} (Max={subj.max_marks})")
-            continue
-
         # Swapped Theory and Practical in standard academic subjects (e.g. Theory=20, Practical=62 -> swap)
         if norm_subj in STANDARD_THEORY_SUBJS:
             if subj.theory is not None and subj.practical is not None and subj.practical > 30.0 and subj.theory <= 30.0:
