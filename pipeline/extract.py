@@ -137,19 +137,10 @@ def image_to_base64(image: Image.Image) -> str:
 
 
 def clean_json_response(text: str) -> str:
-    """Extract and sanitize JSON object substring from model response."""
-    text = text.strip()
-    # Strip leading zeros from numeric values (e.g. ": 020" -> ": 20")
-    text = re.sub(r'([:,\[]\s*)0+([1-9][0-9]*)', r'\1\2', text)
-    
-    start = text.find("{")
-    end = text.rfind("}")
-    if start != -1 and end != -1 and end > start:
-        candidate = text[start:end + 1]
-        # Remove trailing commas before } or ]
-        candidate = re.sub(r",\s*([\]}])", r"\1", candidate)
-        return candidate
-    return text
+    """Remove a single surrounding Markdown fence, preserving JSON verbatim."""
+    candidate = text.strip()
+    fenced = re.fullmatch(r"`{3}(?:json)?\s*\n(.*?)\n\s*`{3}", candidate, re.S | re.I)
+    return fenced[1].strip() if fenced else candidate
 
 
 # ── In-Process ZeroGPU VLM Engine ─────────────────────────────────────────────
