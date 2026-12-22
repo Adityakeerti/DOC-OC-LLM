@@ -1,86 +1,31 @@
-# DOC-OC v6 Marksheet Dataset
+# Local marksheet dataset
 
-A curated, multi-board dataset of Indian educational marksheets and certificates designed for Vision-Language Model (VLM) benchmarking, fine-tuning (LoRA), and structured document extraction.
+Keep scans, annotations, manifests and generated JSONL files private. Use only documents you have permission to process. Store images in one directory, with independently reviewed JSON files in its `ground_truth/` subdirectory. A scan called `example.jpg` can use `example.json` or `example.jpg.json`. Use the latter when multiple images share a stem.
 
----
+## Index and split
 
-## 📊 Dataset Overview
-
-* **Total Images**: 37 authentic scanned marksheets
-* **Image Formats**: JPEG & PNG
-* **Resolutions**: From 522×702 up to 4096×2304 (high-res scans)
-* **Metadata Manifest**: [`dataset/manifest.json`](manifest.json)
-* **Verified Ground Truth**: [`dataset/ground_truth/`](ground_truth/) (Hand-audited JSON labels)
-
----
-
-## 🏛️ Education Board Diversity
-
-| Board | Short Code | Documents | Notes |
-| :--- | :---: | :---: | :--- |
-| **Central Board of Secondary Education** | **CBSE** | 12 | Class X & XII, modern tabular, CCE CGPA (2011-13), dot-matrix (2008), floral bordered |
-| **Council for the Indian School Certificate Examinations** | **CISCE / ICSE** | 5 | Class X (ICSE) & Class XII (ISC), sub-paper composite hierarchy, green security background |
-| **Uttarakhand Board of School Education** | **UBSE** | 10 | Class X (High School) & XII (Intermediate), bilingual Hindi/English, state watermark |
-| **Board of School Education Haryana** | **BSEH** | 2 | Secondary (Class 10) & Senior Secondary (Class 12) |
-| **Uttar Pradesh Madhyamik Shiksha Parishad** | **UPMSP** | 1 | Class X High School, pink colored background |
-| **General / Multi-board** | **Mixed** | 7 | Diverse state and senior school formats |
-
----
-
-## 🗂️ Split Breakdown for Fine-Tuning
-
-The dataset is partitioned in `manifest.json` for reproducible evaluation:
-
-| Split | Count | Purpose |
-| :--- | :---: | :--- |
-| **Train** | **25** (67.6%) | Training LoRA / QLoRA adapters for document layout comprehension |
-| **Validation** | **6** (16.2%) | Hyperparameter tuning & prompt iteration (includes Haryana, UP, CCE CGPA, dot-matrix) |
-| **Test (Held-Out)** | **6** (16.2%) | Final zero-shot benchmark reporting (includes CBSE, ICSE, and Uttarakhand boards) |
-
----
-
-## 📄 Target Ground Truth JSON Schema
-
-Ground truth annotations in [`ground_truth/`](ground_truth/) strictly follow the universal marksheet schema:
-
-```json
-{
-  "board": "string (Official board title)",
-  "examination": "string (e.g. High School Examination - 2021)",
-  "student_info": {
-    "name": "string (Candidate's certified name)",
-    "roll_no": "string",
-    "enrollment_no": "string or null",
-    "father_name": "string or null",
-    "mother_name": "string or null",
-    "school_name": "string or null",
-    "dob": "string or null"
-  },
-  "subjects": [
-    {
-      "name": "string (Subject title)",
-      "theory": "number or null",
-      "practical": "number or null",
-      "total": "number",
-      "max_marks": "number or null",
-      "grade": "string or null"
-    }
-  ],
-  "result": {
-    "total_obtained": "number or null",
-    "maximum_marks": "number or null",
-    "percentage": "string or null",
-    "status": "PASS / FAIL / COMPARTMENT"
-  }
-}
-```
-
----
-
-## 🛠️ Usage
-
-To inspect or rebuild the manifest and ground-truth index:
+Run from the project root with a working copy of your local dataset.
 
 ```bash
-python dataset/build_manifest.py
+python dataset/build_manifest.py /private/marksheets
+python training/prepare_dataset.py --dataset /private/marksheets --output /private/run1
 ```
+
+The indexer verifies images and atomically replaces the local manifest on success. It leaves labels untouched. Original scans have board and class metadata keyed by content. New scans default to an unknown board and class. After indexing, review the manifest's `board`, `class` and `split` fields. Add an opaque `person_group` shared across scans of the same person when labels lack enough identifiers. Keep the generated fingerprints intact.
+
+The original local collection has 37 files. Reading the headers gives 18 CBSE, 10 CISCE, 6 UBSE, 2 BSEH and 1 UPMSP. Three repeat copies leave 34 byte-distinct images. Check the generated `board_counts`, `unique_images` and `split_counts` for your own data. Split and board counts include duplicate files.
+
+Grouping uses identical bytes, reviewed unique IDs, name with a matching parent or date of birth, and manual person groups. Test takes precedence over validation and then training. Verify groups manually before training. Crops, aliases and missing identifiers can evade these checks. The export excludes duplicates and unlabeled examples from supervised splits, listing them in `needs_review.jsonl`. An empty training split requires more independent annotations.
+
+## Labels and evaluation
+
+Use the pipeline schema. Preserve leading zeros in identifiers and subject codes. Use null for missing printed values, including unprinted grand totals, percentages and theory components. Keep CISCE unique IDs and index numbers distinct. Mark explicit additional subjects with `category` set to `additional`. Keep separate internal assessment and practical columns distinct. Store grade-only results and CGPA as printed.
+
+The loader migrates ten fingerprinted legacy annotations in memory. Review these against the original scans before using them as a reference. To inspect a copy, choose a new directory.
+
+```bash
+python dataset/migrate_labels.py /private/marksheets/ground_truth /private/migrated
+python benchmarks/benchmark.py /private/marksheets --replay /private/stored-jsonl
+```
+
+Replay exercises validation on stored responses. It cannot establish model accuracy. For live extraction, omit `--replay` only after checking that the configured endpoint is authorized for the data. Use `--split test` for grouped, deduplicated evaluation. Check reviewed counts, untested statuses, errors and warnings alongside field scores.

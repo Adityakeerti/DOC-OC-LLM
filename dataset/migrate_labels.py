@@ -19,7 +19,7 @@ LEGACY = {
     "12_2": "a5231c83b59bbd7efc6d37f0146c4e42b2d0c2f56522e34e268b0d4a1ded5fa6",
     "12_3": "e62e260b49641613adfbc137b04047ad6bf8dc7086003345a4928ac1b1645558",
     "12_4": "f40c8e464c141710cd46bd78903b27d1e028fd7d436790f9937b07ee8adfd547",
-    "cbse_sample_ajay": "c5c359882946839526dddd44da0ecc923b6d4635c2a7e209a4cb035e60ad9303",
+    "cbse_cgpa": "c5c359882946839526dddd44da0ecc923b6d4635c2a7e209a4cb035e60ad9303",
     "state_sample_ms7": "c8c2568ed3c26c2464caa839580dc7733e072508fe56707cfd74e191ab3c30d5",
 }
 # Printed academic row order for each of the audited, fingerprinted layouts.
@@ -31,7 +31,7 @@ CODES = {
     "10_3": "184 002 041 086 087 402",
     "12_3": "301 041 042 043 049 083",
     "state_sample_ms7": "301 041 042 043 083 048",
-    "cbse_sample_ajay": "101 002 041 086 087",
+    "cbse_cgpa": "101 002 041 086 087",
 }
 UBSE = {"10_2", "10_4", "12_2", "12_4"}
 
@@ -44,13 +44,13 @@ def migrate(stem, data):
     else:
         info["dob"] = None
     result = data["result"]
-    if stem == "cbse_sample_ajay":
+    if stem == "cbse_cgpa":
         result.update(cgpa=10.0, status="QUALIFIED")
     if stem not in UBSE:
         result.update(total_obtained=None, maximum_marks=None)
     result["percentage"] = None
     rows = data["subjects"]
-    if stem != "cbse_sample_ajay":
+    if stem != "cbse_cgpa":
         rows = data["subjects"] = [row for row in rows if row["total"] is not None]
     if stem in {"10_1", "12_1"}:
         info["unique_id"] = info["roll_no"] = info.pop("enrollment_no")
@@ -75,8 +75,10 @@ def read_gold(path):
         "reviewed_annotation", "GOLD_GROUND_TRUTH"
     }:
         raise ValueError("Expected a reviewed annotation in the private gold directory")
-    if sha256(payload).hexdigest() == LEGACY.get(path.stem):
-        return migrate(path.stem, data)
+    digest = sha256(payload).hexdigest()
+    for layout, known in LEGACY.items():
+        if digest == known:
+            return migrate(layout, data)
     return data
 
 

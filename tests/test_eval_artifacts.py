@@ -34,3 +34,19 @@ class SafeBuild(unittest.TestCase):
             publish({"a.jsonl": [{}]}, out)
             with self.assertRaises(FileExistsError):
                 publish({}, out)
+
+    def test_metadata_follows_content(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            first = root / "10_1.jpg"
+            second = root / "state_sample_ms7.jpg"
+            Image.new("RGB", (8, 8)).save(first)
+            second.write_bytes(first.read_bytes())
+            result = build(root)
+            self.assertEqual(result["board_counts"], {"Unknown": 2})
+            self.assertEqual(result["unique_images"], 1)
+            result["records"][0].update(board="CISCE", **{"class": 10})
+            (root / "manifest.json").write_text(json.dumps(result))
+            self.assertEqual(build(root)["board_counts"], {"CISCE": 1, "Unknown": 1})
+            Image.new("RGB", (8, 8), "red").save(first)
+            self.assertEqual(build(root)["board_counts"], {"Unknown": 2})
