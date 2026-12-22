@@ -159,37 +159,23 @@ def parse_icse_grade_marks(grade_str: Optional[str]) -> Optional[float]:
     return None
 
 def reconcile_board_identity(marksheet: Marksheet) -> list[str]:
-    """Correct board identity if header crest/location clearly indicates a specific state board."""
-    warnings = []
-    all_text = " ".join(filter(None, [
-        marksheet.board,
-        marksheet.examination,
-        marksheet.student_info.school_name,
-        marksheet.student_info.name
-    ])).upper()
-    
-    # 1. UP Board
-    if any(k in all_text for k in ["UTTAR PRADESH", "U.P. BOARD", "ALLAHABAD", "PRAYAGRAJ", "माध्यमिक शिक्षा परिषद्"]):
-        if not marksheet.board or "UTTARAKHAND" in marksheet.board.upper() or "HARYANA" in marksheet.board.upper():
-            marksheet.board = "Board of High School and Intermediate Education Uttar Pradesh"
-            warnings.append("Grounded board identity to 'Board of High School and Intermediate Education Uttar Pradesh'")
-        return warnings
+    """Flag explicit conflicts between issuing board and examination title."""
+    state_aliases = {
+        "Uttar Pradesh": r"\b(?:uttar pradesh|u\.?p\.? board|upmsp)\b",
+        "Uttarakhand": r"\b(?:uttarakhand|ubse)\b",
+        "Haryana": r"\b(?:haryana|bseh)\b",
+        "Karnataka": r"\b(?:karnataka|kseeb|kseab)\b",
+    }
+    def identify(text):
+        return {state for state, pattern in state_aliases.items() if re.search(pattern, text or "", re.I)}
+    board = identify(marksheet.board)
+    exam = identify(marksheet.examination)
+    if board and exam and board.isdisjoint(exam):
+        return ["Issuing board and examination title name different states. Check the document header."]
+    if not marksheet.board and exam:
+        return ["Issuing board is missing. Confirm the authority in the document header."]
+    return []
 
-    # 2. Uttarakhand Board
-    if any(k in all_text for k in ["RAMNAGAR", "NAINITAL", "PITHORAGARH", "DEHRADUN", "HARIDWAR", "UTTARAKHAND", "UBSE"]):
-        if marksheet.board and ("HARYANA" in marksheet.board.upper() or "UTTAR PRADESH" in marksheet.board.upper()):
-            marksheet.board = "Board of School Education Uttarakhand"
-            warnings.append("Corrected board identity to 'Board of School Education Uttarakhand' based on institutional location")
-        return warnings
-
-    # 3. Haryana Board
-    if any(k in all_text for k in ["HARYANA", "BSEH", "BHIWANI", "GOHRAN", "KAITHAL", "ROHTAK"]):
-        if marksheet.board and "UTTARAKHAND" in marksheet.board.upper():
-            marksheet.board = "Board of School Education Haryana"
-            warnings.append("Corrected board identity to 'Board of School Education Haryana'")
-        return warnings
-
-    return warnings
 
 def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
     """
