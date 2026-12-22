@@ -134,3 +134,11 @@ class ValidationTests(unittest.TestCase):
                             student_info={"school_name": "School in Bengaluru"})
             self.assertEqual(sheet.board, board)
             self.assertEqual(sheet.calculated.percentage, "85.0%")
+
+    def test_board_conflict_does_not_reassign(self):
+        sheet, notices = read(row("X", 65), board="Uttar Pradesh", examination="Uttarakhand Class X")
+        self.assertEqual(sheet.board, "Uttar Pradesh")
+        self.assertTrue(any("different states" in m for m in notices))
+        sheet, notices = read(row("X", 65), examination="Haryana Class X")
+        self.assertIsNone(sheet.board)
+        self.assertTrue(any("Issuing board" in m for m in notices))
