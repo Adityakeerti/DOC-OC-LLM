@@ -10,6 +10,9 @@ import re
 import httpx
 from PIL import Image
 
+from .ocr_evidence import corroborate_totals, reconcile_readings
+from .table import READ_PROMPT, TABLE_PROMPT, HeaderRead, extract_aligned, transcription_schema
+
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
@@ -157,17 +160,18 @@ def init_inprocess_vlm():
     return model, processor
 
 
-def extract_inprocess(image: Image.Image) -> dict:
+def extract_inprocess(image: Image.Image, system_prompt: str = SYSTEM_PROMPT,
+                      user_prompt: str = USER_PROMPT, schema: dict = MARKSHEET_SCHEMA) -> dict:
     """Run direct in-process inference using Google Gemma-4-E2B on active ZeroGPU allocation."""
-    global _INPROCESS_MODEL, _INPROCESS_PROCESSOR, _INIT_ERROR
+    global _INPROCESS_MODEL, _INPROCESS_PROCESSOR
     if _INPROCESS_MODEL is None or _INPROCESS_PROCESSOR is None:
         init_inprocess_vlm()
 
     import torch
 
     prompt_text = (
-        f"{SYSTEM_PROMPT}\n\nSTRICT JSON SCHEMA:\n{json.dumps(MARKSHEET_SCHEMA)}\n\n"
-        f"{USER_PROMPT}\nOutput RAW JSON only, starting with '{{' and ending with '}}'. Do not output markdown code fences or reasoning traces."
+        f"{system_prompt}\n\nSTRICT JSON SCHEMA:\n{json.dumps(schema)}\n\n"
+        f"{user_prompt}\nOutput RAW JSON only, starting with '{{' and ending with '}}'. Do not output markdown code fences or reasoning traces."
     )
 
     messages = [
@@ -240,13 +244,29 @@ def selected_backend() -> str:
     return backend
 
 
+def extraction_mode() -> str:
+    mode = os.getenv("VLM_EXTRACTION_MODE", "table").strip().lower()
+    if mode not in {"table", "single"}:
+        raise ValueError("VLM_EXTRACTION_MODE must be table or single.")
+    return mode
+
+
 def extraction_settings() -> dict:
     """Return reproducibility metadata without credentials or document fields."""
     backend = selected_backend()
-    prompt = json.dumps([SYSTEM_PROMPT, USER_PROMPT], ensure_ascii=False)
-    schema = json.dumps(MARKSHEET_SCHEMA, sort_keys=True)
+    mode = extraction_mode()
+    prompts = [SYSTEM_PROMPT, USER_PROMPT]
+    schemas = [MARKSHEET_SCHEMA]
+    if mode == "table":
+        prompts.extend([TABLE_PROMPT, READ_PROMPT])
+        schemas.append(HeaderRead.model_json_schema())
+        schemas.append(transcription_schema(MARKSHEET_SCHEMA, 2))
+    prompt = json.dumps(prompts, ensure_ascii=False)
+    schema = json.dumps(schemas, sort_keys=True)
     return {
         "backend": backend,
+        "extraction_mode": mode,
+        "ocr_evidence_enabled": mode == "table" and os.getenv("VLM_OCR_EVIDENCE", "1") != "0",
         "model": os.getenv("VLM_MODEL_ID") or ("google/gemma-4-E2B-it" if backend == "transformers" else None),
         "model_revision": os.getenv("VLM_MODEL_REVISION") or None,
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
@@ -258,21 +278,38 @@ def extraction_settings() -> dict:
 
 
 def extract(image: Image.Image) -> dict:
-    """Run extraction on the configured backend."""
-    if selected_backend() == "transformers":
-        return extract_inprocess(image)
+    """Read a table layout and transcribe its cells in two independent requests."""
+    backend = selected_backend()
+    if backend == "transformers":
+        def read(system_prompt, user_prompt, schema):
+            return extract_inprocess(image, system_prompt, user_prompt, schema)
+    else:
+        b64 = image_to_base64(image)
 
-    b64 = image_to_base64(image)
+        def read(system_prompt, user_prompt, schema):
+            return extract_http(b64, system_prompt, user_prompt, schema)
+
+    if extraction_mode() == "single":
+        return read(SYSTEM_PROMPT, USER_PROMPT, MARKSHEET_SCHEMA)
+    identity_prompt = SYSTEM_PROMPT.split("\n\nFollow the column headings", 1)[0]
+    identity_prompt += "\n" + SYSTEM_PROMPT[SYSTEM_PROMPT.index("Return the exact printed result status."):]
+    aligned, layout_warnings = extract_aligned(read, MARKSHEET_SCHEMA, identity_prompt)
+    general = read(SYSTEM_PROMPT, USER_PROMPT, MARKSHEET_SCHEMA)
+    result = reconcile_readings(general, aligned, layout_warnings)
+    return corroborate_totals(result, image, aligned)
+
+
+def extract_http(b64: str, system_prompt: str, user_prompt: str, schema: dict) -> dict:
     payload = {
         "messages": [
             {
                 "role": "system",
-                "content": SYSTEM_PROMPT,
+                "content": system_prompt,
             },
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": USER_PROMPT},
+                    {"type": "text", "text": user_prompt},
                     {
                         "type": "image_url",
                         "image_url": {
@@ -287,7 +324,7 @@ def extract(image: Image.Image) -> dict:
             "json_schema": {
                 "name": "marksheet",
                 "strict": True,
-                "schema": MARKSHEET_SCHEMA,
+                "schema": schema,
             },
         },
         "temperature": 0,

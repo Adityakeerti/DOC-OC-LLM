@@ -33,11 +33,16 @@ def process_marksheet_ui(file_input):
         pdf_lines = prepared_img.info.pop("_pdf_lines", ())
         raw = extract(prepared_img)
         validated, warnings = validate(raw)
-        warnings = warnings + evidence_warnings(pdf_lines, validated)
+        warnings = page_warnings(prepared_img) + warnings + evidence_warnings(pdf_lines, validated)
         return {
             "status": "success",
             "data": validated.model_dump(),
-            "warnings": page_warnings(prepared_img) + warnings,
+            "warnings": warnings,
+            "verification": {
+                "status": "review_required" if warnings else "unverified",
+                "automation_ready": False,
+                "corroborated_subject_totals": sum(bool(row.total_evidence) for row in validated.subjects),
+            },
         }
     except Exception:
         return {"status": "error", "error": "Could not process this marksheet. Check the file and try again."}
