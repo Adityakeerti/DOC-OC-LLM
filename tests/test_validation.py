@@ -166,3 +166,17 @@ class ValidationTests(unittest.TestCase):
             self.assertEqual(sheet.subjects[0].total, 89)
             self.assertIsNone(sheet.subjects[0].theory)
             self.assertTrue(any("in words" in m for m in notices))
+
+    def test_strict_numeric_fields(self):
+        for invalid in ("7O", "A1", "70 + 20", True, float("inf")):
+            sheet, warnings = read(row("X", invalid))
+            self.assertIsNone(sheet.subjects[0].total)
+            self.assertTrue(any("invalid total" in message for message in warnings))
+        sheet, _ = read(row("A", "007", maximum=100), row("B", "AB"), row("C", "-5"))
+        self.assertEqual([s.total for s in sheet.subjects], [7, None, -5])
+        self.assertEqual(sheet.subjects[1].assessment_status, "AB")
+        sheet, warnings = read(row("X", "71/75", maximum=None), result={"total_obtained": "71 / 75"})
+        self.assertEqual((sheet.subjects[0].max_marks, sheet.result.maximum_marks), (75, 75))
+        sheet, warnings = read(row("X", "71/75", maximum=100))
+        self.assertEqual(sheet.subjects[0].max_marks, 100)
+        self.assertTrue(any("conflicting maxima" in message for message in warnings))
