@@ -10,3 +10,7 @@ log.txt
 results
 training/data
 **/__pycache__
+
+frontend/public/**
+!frontend/public/dataset/demo-cbse.png
+!frontend/public/dataset/demo-state.png
