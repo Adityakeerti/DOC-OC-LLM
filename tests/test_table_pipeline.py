@@ -7,7 +7,7 @@ from PIL import Image
 import importlib
 
 from pipeline.ocr_evidence import apply_ocr_totals, reconcile_readings
-from pipeline.table import map_transcription, parse_header
+from pipeline.table import extract_aligned, map_transcription, parse_header
 from pipeline.validate import validate
 
 engine = importlib.import_module("pipeline.extract")
@@ -78,3 +78,16 @@ class TablePipelineTests(unittest.TestCase):
         prompts = [call.kwargs["json"]["messages"][0]["content"] for call in post.call_args_list]
         self.assertIn("table header", prompts[0])
         self.assertIn("LEFT TO RIGHT", prompts[1])
+
+
+    def test_partial_model_read_disables_positional_update(self):
+        calls = []
+        def read(system, user, schema):
+            calls.append(user)
+            if len(calls) == 1:
+                return {"header": "SUBJECT | TOTAL", "row_count": 2}
+            raise ValueError("output limit")
+        result, warnings = extract_aligned(read, engine.MARKSHEET_SCHEMA, "identity")
+        self.assertIsNone(result)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(any("could not be aligned" in message for message in warnings))

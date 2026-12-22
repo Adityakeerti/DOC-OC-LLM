@@ -5,7 +5,7 @@ import json
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 Role = Literal["code", "name", "max_marks", "minimum", "theory", "practical",
@@ -186,21 +186,21 @@ def map_transcription(layout: TableLayout, transcription: dict) -> dict:
 
 
 def extract_aligned(read, marksheet_schema: dict, identity_prompt: str) -> tuple[dict | None, list[str]]:
-    header = read(TABLE_PROMPT, "Read only the printed academic header.", HeaderRead.model_json_schema())
     try:
+        header = read(TABLE_PROMPT, "Read only the printed academic header.", HeaderRead.model_json_schema())
         layout, warnings = parse_header(header)
-    except ValidationError:
+    except ValueError:
         return None, ["Could not confirm an unambiguous table layout. Review all scores before import."]
 
     # Omit the estimated row count so that it serves as an independent check.
     column_list = json.dumps([column.model_dump() for column in layout.columns], ensure_ascii=False)
-    transcription = read(
-        identity_prompt + "\n\n" + READ_PROMPT,
-        "Columns from left to right: " + column_list,
-        transcription_schema(marksheet_schema, len(layout.columns)),
-    )
     try:
+        transcription = read(
+            identity_prompt + "\n\n" + READ_PROMPT,
+            "Columns from left to right: " + column_list,
+            transcription_schema(marksheet_schema, len(layout.columns)),
+        )
         result = map_transcription(layout, transcription)
-    except (ValidationError, ValueError):
+    except ValueError:
         return None, ["A table row could not be aligned with the detected columns. Review all scores before import."]
     return result, warnings + result.pop("_layout_warnings")
