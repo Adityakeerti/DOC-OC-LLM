@@ -159,3 +159,10 @@ class ValidationTests(unittest.TestCase):
         sheet, _ = read(row("History Civics & Geography", 90), row("Geography", 82), board="ICSE")
         self.assertEqual(len(sheet.subjects), 1)
         self.assertEqual(sheet.subjects[0].total, 90)
+
+    def test_cisce_words_do_not_override_numeric_scores(self):
+        for board in ("ICSE", "Indian School Certificate"):
+            sheet, notices = read(row("Math", 89, grade="EIGHT EIGHT"), board=board)
+            self.assertEqual(sheet.subjects[0].total, 89)
+            self.assertIsNone(sheet.subjects[0].theory)
+            self.assertTrue(any("in words" in m for m in notices))
