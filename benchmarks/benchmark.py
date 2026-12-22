@@ -3,6 +3,8 @@ import argparse
 from collections import Counter, defaultdict, deque
 from decimal import Decimal, InvalidOperation
 import json
+import os
+import hashlib
 from pathlib import Path
 import sys
 import time
@@ -139,7 +141,10 @@ def load_replay(folder):
     return predictions
 
 
-def evaluate(paths, label_dir, replay=None):
+from pipeline.extract import extraction_settings
+
+
+def evaluate(paths, label_dir, replay=None, *, include_input_hashes=False):
     raw_scores, final_scores = Scores(), Scores()
     details = []
     stems = Counter(p.stem for p in paths)
@@ -154,6 +159,9 @@ def evaluate(paths, label_dir, replay=None):
         try:
             if not path.is_file():
                 raise FileNotFoundError
+            if include_input_hashes:
+                with path.open("rb") as source:
+                    item["input_sha256"] = hashlib.file_digest(source, "sha256").hexdigest()
             raw = replay[path.name] if replay is not None else extract(prepare(path))
             sheet, warnings = validate(raw)
             final = sheet.model_dump()
@@ -167,12 +175,17 @@ def evaluate(paths, label_dir, replay=None):
             final_scores.add(final, gold)
     return {
         "mode": "stored target replay (not model accuracy)" if replay is not None else "live inference",
+        "extraction_settings": extraction_settings() if replay is None else None,
         "requested": len(details),
         "completed": sum(i["status"] == "completed" for i in details),
         "with_warnings": sum(bool(i["warnings"]) for i in details),
         "unlabeled": sum(not i["labeled"] for i in details),
         "raw": raw_scores.summary(), "final": final_scores.summary(), "cases": details,
     }
+
+
+def private_report(path, flags):
+    return os.open(path, flags, 0o600)
 
 
 def main(legacy=False):
@@ -184,6 +197,8 @@ def main(legacy=False):
     parser.add_argument("--split", choices=["train", "validation", "test"])
     parser.add_argument("--labels", type=Path)
     parser.add_argument("--replay", type=Path, help="Directory of stored JSONL targets. No inference.")
+    parser.add_argument("--include-input-hashes", action="store_true",
+                        help="Keep file fingerprints in a private benchmark report.")
     args = parser.parse_args()
     if not args.dataset.is_dir():
         parser.error("Provide a local dataset directory")
@@ -194,9 +209,10 @@ def main(legacy=False):
     if out.exists():
         parser.error("Report exists. Choose a new output path.")
     predictions = load_replay(args.replay) if args.replay else None
-    report = evaluate(paths, args.labels or args.dataset / "ground_truth", predictions)
+    report = evaluate(paths, args.labels or args.dataset / "ground_truth", predictions,
+                      include_input_hashes=args.include_input_hashes)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("x", encoding="utf-8") as stream:
+    with out.open("x", encoding="utf-8", opener=private_report) as stream:
         json.dump(report, stream, indent=2)
     print(f"Report saved to {out}", file=sys.stderr)
     print(json.dumps({key: v for key, v in report.items() if key != "cases"}, indent=2))

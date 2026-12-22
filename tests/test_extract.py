@@ -35,3 +35,12 @@ class ExtractTests(unittest.TestCase):
                 {"finish_reason": "length", "message": {"content": '{"score": 70}'}}]}
             with self.assertRaisesRegex(ValueError, "normal completion"):
                 extractor.extract(Image.new("RGB", (2, 2)))
+
+    def test_diagnostic_settings_omit_secrets(self):
+        with patch.dict("os.environ", {"VLM_API_KEY": "sensitive-token", "VLM_API_URL": "private-url",
+                                      "VLM_BACKEND": "http"}):
+            settings = extractor.extraction_settings()
+        self.assertEqual(len(settings["prompt_sha256"]), 64)
+        self.assertEqual(len(settings["schema_sha256"]), 64)
+        self.assertNotIn("sensitive-token", repr(settings))
+        self.assertNotIn("private-url", repr(settings))

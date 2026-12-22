@@ -1,19 +1,9 @@
-"""
-extract.py — Send a marksheet image to a local VLM and get structured JSON.
-
-Connects to llama-server (OpenAI-compatible API) running locally.
-The VLM reads the marksheet image directly and returns a JSON object
-with student info, subjects, marks, and results.
-
-Engineered with:
-  1. C++ GBNF JSON Schema constrained decoding (zero parsing/syntax errors)
-  2. In-context layout disambiguation rules (candidate name vs parent name)
-  3. Automatic leading-zero and JSON formatting sanitation
-"""
+"""Extract marksheet fields using the configured vision-language model."""
 
 import os
 import base64
 import io
+import hashlib
 import json
 import re
 
@@ -248,6 +238,23 @@ def selected_backend() -> str:
     if backend not in {"http", "transformers"}:
         raise ValueError("VLM_BACKEND must be http or transformers.")
     return backend
+
+
+def extraction_settings() -> dict:
+    """Return reproducibility metadata without credentials or document fields."""
+    backend = selected_backend()
+    prompt = json.dumps([SYSTEM_PROMPT, USER_PROMPT], ensure_ascii=False)
+    schema = json.dumps(MARKSHEET_SCHEMA, sort_keys=True)
+    return {
+        "backend": backend,
+        "model": os.getenv("VLM_MODEL_ID") or ("google/gemma-4-E2B-it" if backend == "transformers" else None),
+        "model_revision": os.getenv("VLM_MODEL_REVISION") or None,
+        "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+        "schema_sha256": hashlib.sha256(schema.encode()).hexdigest(),
+        "temperature": 0,
+        "seed": 42 if backend == "http" else None,
+        "max_output_tokens": MAX_OUTPUT_TOKENS,
+    }
 
 
 def extract(image: Image.Image) -> dict:
