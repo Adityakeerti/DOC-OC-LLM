@@ -112,3 +112,9 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual([(s.total, s.grade) for s in sheet.subjects],
                          [(80, "A"), (95, "B"), (82, None)])
         self.assertEqual((sheet.subjects[2].theory, sheet.subjects[2].practical), (20, 62))
+
+    def test_missing_marks_and_nonstandard_maxima(self):
+        sheet, _ = read(row("X", None, 40, 20), row("Y", 55, 40, maximum=250))
+        self.assertIsNone(sheet.subjects[0].total)
+        self.assertIsNone(sheet.subjects[1].practical)
+        self.assertEqual(sheet.subjects[1].max_marks, 250)
