@@ -153,8 +153,8 @@ def parse_icse_grade_marks(grade_str: Optional[str]) -> Optional[float]:
     """Parse ICSE percentage words from grade column (e.g. 'EIGHT SIX' -> 86.0, 'NINE ONE' -> 91.0)."""
     if not grade_str:
         return None
-    tokens = [w for w in grade_str.upper().split() if w in ICSE_DIGIT_WORDS]
-    if len(tokens) == 2:
+    tokens = grade_str.upper().split()
+    if len(tokens) == 2 and all(word in ICSE_DIGIT_WORDS for word in tokens):
         return float(ICSE_DIGIT_WORDS[tokens[0]] * 10 + ICSE_DIGIT_WORDS[tokens[1]])
     return None
 
@@ -188,15 +188,7 @@ def is_icse_class_x(marksheet: Marksheet) -> bool:
 
 
 def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
-    """
-    In ICSE (CISCE) marksheets, parent subjects (ENGLISH; HISTORY, CIVICS & GEOGRAPHY; SCIENCE)
-    are often followed by indented sub-papers (ENGLISH LANGUAGE, LITERATURE IN ENGLISH,
-    HISTORY & CIVICS, GEOGRAPHY, PHYSICS, CHEMISTRY, BIOLOGY).
-    
-    If sub-papers are extracted alongside parent subjects, roll up the sub-paper marks
-    into the parent subjects (using ICSE official averaging rules) and prune the sub-papers.
-    Also grounds parent subject marks to the printed word grade (e.g. 'EIGHT SIX' -> 86.0).
-    """
+    """Keep printed Class X subject totals and flag ambiguous component papers."""
     warnings = []
     if not is_icse_class_x(marksheet):
         return warnings
@@ -224,30 +216,8 @@ def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
             s.category = s.category or "component"
             warnings.append(f"{s.name}: missing confirmed parent subject {parent}. Check the layout.")
 
-        grade_val = parse_icse_grade_marks(s.grade)
-
-        if grade_val is not None:
-            s.total = grade_val
-            s.theory = grade_val
-            s.practical = None
-            warnings.append(f"ICSE Layout: Grounded '{s.name}' total to {grade_val} from word grade '{s.grade}'")
-        elif s.theory is not None and s.practical is not None and s.total is not None and s.total == s.theory + s.practical and s.practical < 10.0 and s.theory >= 30.0:
-            s.total = s.theory
-            s.practical = None
-            warnings.append(f"ICSE Layout: Removed fictitious practical {s.practical} on '{s.name}', total set to {s.total}")
-        elif s.total is not None and s.total <= 100.0:
-            s.theory = s.total
-            s.practical = None
-        elif s.theory is not None and s.theory <= 100.0:
-            s.total = s.theory
-            s.practical = None
-        if s.total is not None and s.total > 100.0:
-            if grade_val is not None:
-                s.total = grade_val
-                s.theory = grade_val
-            elif s.theory is not None and s.theory <= 100.0:
-                s.total = s.theory
-
+        if s.theory is not None or s.practical is not None:
+            warnings.append(f"{s.name}: unexpected component values on ICSE. Check the printed columns.")
         cleaned_subjects.append(s)
 
     if marksheet.student_info.roll_no and re.match(r"^(?:No\.?\s*)?([A-Z]{1,3}\s*\d{6,9})$", marksheet.student_info.roll_no.strip()):
@@ -427,4 +397,11 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
     agg_warnings = reconcile_aggregate_results(marksheet)
 
     warnings = board_warnings + icse_warnings + arith_warnings + agg_warnings + verify_result(marksheet.result)
+    text = f"{marksheet.board or ''} {marksheet.examination or ''}"
+    if re.search(r"\b(?:CISCE|ICSE|ISC|COUNCIL FOR THE INDIAN SCHOOL|INDIAN CERTIFICATE OF SECONDARY EDUCATION|INDIAN SCHOOL CERTIFICATE)\b", text, re.I):
+        for subject in marksheet.subjects:
+            grade_marks = parse_icse_grade_marks(subject.grade)
+            if grade_marks is not None and subject.total is not None and grade_marks != subject.total:
+                warnings.append(f"{subject.name}: printed mark in words disagrees with the numeric total.")
+                marksheet.calculated = None
     return marksheet, warnings
