@@ -1,107 +1,110 @@
-"""
-analyze_layers.py — Transformer Layer Redundancy Profiling for Gemma-4-E2B.
+"""Measure adjacent hidden states for the final prompt token on local scans.
 
-Computes cosine similarity and representation distance across all 35 transformer
-blocks to identify computational dead weight for layer pruning (ShortGPT algorithm).
+Requires a local Transformers vision-language checkpoint and PyTorch.
+Distances describe prompt representations only. A pruning decision would
+require controlled ablations and independent accuracy and latency measurements.
 """
-
-import gguf
-import numpy as np
+import argparse
+import json
+import math
 from pathlib import Path
+import sys
 
-MODEL_PATH = "/home/aditya/AI/models/Gemma-4-E2B/gemma-4-E2B_q4_0-it.gguf"
-
-
-def cosine_sim(a: np.ndarray, b: np.ndarray) -> float:
-    """Compute cosine similarity between two flat byte/numeric arrays."""
-    a_f = a.astype(np.float32)
-    b_f = b.astype(np.float32)
-    norm_a = np.linalg.norm(a_f)
-    norm_b = np.linalg.norm(b_f)
-    if norm_a == 0 or norm_b == 0:
-        return 0.0
-    return float(np.dot(a_f, b_f) / (norm_a * norm_b))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from benchmarks.benchmark import cases
+from pipeline import prepare
 
 
-def analyze_model_layers():
-    print(f"Loading GGUF metadata from: {MODEL_PATH}")
-    reader = gguf.GGUFReader(MODEL_PATH)
+def distance(a, b):
+    """Cosine similarity and angular distance in radians for nonzero vectors."""
+    norm = math.hypot(*a) * math.hypot(*b)
+    if not math.isfinite(norm) or norm == 0:
+        raise ValueError("Undefined angle for a zero or non-finite hidden state")
+    dot = math.fsum(x * y for x, y in zip(a, b, strict=True))
+    cosine = min(1.0, max(-1.0, dot / norm))
+    return cosine, math.acos(cosine)
 
-    # Group tensors by block index
-    blocks = {}
-    for t in reader.tensors:
-        if t.name.startswith("blk."):
-            parts = t.name.split(".")
-            b_idx = int(parts[1])
-            sub_name = ".".join(parts[2:])
-            blocks.setdefault(b_idx, {})[sub_name] = t
 
-    total_blocks = len(blocks)
-    print(f"Found {total_blocks} transformer blocks in architecture.")
+def activations(checkpoint, device):
+    import torch
+    from transformers import AutoProcessor, AutoModelForImageTextToText
+    from pipeline.extract import MARKSHEET_SCHEMA, SYSTEM_PROMPT, USER_PROMPT
 
-    # Target key structural tensors for similarity analysis
-    key_tensors = [
-        "attn_output.weight",
-        "attn_q.weight",
-        "ffn_down.weight",
-        "attn_norm.weight",
-        "post_attention_norm.weight"
-    ]
+    processor = AutoProcessor.from_pretrained(checkpoint, local_files_only=True)
+    model = AutoModelForImageTextToText.from_pretrained(
+        checkpoint, local_files_only=True, use_safetensors=True).to(device).eval()
+    prompt = f"{SYSTEM_PROMPT}\n{json.dumps(MARKSHEET_SCHEMA)}\n{USER_PROMPT}"
 
-    similarities = []
+    @torch.inference_mode()
+    def forward(image):
+        messages = [{"role": "user", "content": [
+            {"type": "image", "image": image}, {"type": "text", "text": prompt},
+        ]}]
+        batch = processor.apply_chat_template(
+            messages, tokenize=True, add_generation_prompt=True, enable_thinking=False,
+            return_dict=True, return_tensors="pt",
+        ).to(device)
+        if "pixel_values" not in batch:
+            raise ValueError("Processor omitted the image")
+        output = model(**batch, output_hidden_states=True, return_dict=True, use_cache=False)
+        states = getattr(output, "hidden_states", None)
+        if not states:
+            raise ValueError("Model did not return language hidden states")
+        mask = batch["attention_mask"]
+        last = mask[0].nonzero()[-1].item()
+        vectors = []
+        for state in states:
+            if state.ndim != 3 or state.shape[:2] != mask.shape:
+                raise ValueError("Unsupported model hidden-state layout")
+            vectors.append(state[0, last].float().cpu().tolist())
+        return vectors
 
-    print("\n" + "=" * 70)
-    print(f"{'Block Pair':<15} | {'Cosine Sim':<12} | {'Angular Distance (rad)':<22} | {'Redundancy'}")
-    print("=" * 70)
+    return forward
 
-    for i in range(total_blocks - 1):
-        pair_sims = []
-        for k in key_tensors:
-            if k in blocks[i] and k in blocks[i + 1]:
-                t1 = blocks[i][k]
-                t2 = blocks[i + 1][k]
-                # Compare raw byte representations directly
-                raw1 = np.frombuffer(t1.data, dtype=np.uint8)
-                raw2 = np.frombuffer(t2.data, dtype=np.uint8)
-                if raw1.shape == raw2.shape:
-                    pair_sims.append(cosine_sim(raw1, raw2))
 
-        avg_sim = float(np.mean(pair_sims)) if pair_sims else 0.0
-        # Angular distance: d = (1/pi) * arccos(sim)
-        clamped_sim = max(-1.0, min(1.0, avg_sim))
-        ang_dist = float(np.arccos(clamped_sim) / np.pi)
-        redundancy = "HIGH" if avg_sim > 0.85 else ("MEDIUM" if avg_sim > 0.70 else "LOW")
+def profile(paths, forward=None):
+    count = 0
+    totals = None
+    for path in paths:
+        with prepare(path) as image:
+            count += 1
+            if forward is None:
+                continue
+            vectors = forward(image)
+        if len(vectors) < 2:
+            raise ValueError("Need at least two hidden states")
+        if totals is None:
+            totals = [[0.0, 0.0] for _ in vectors[1:]]
+        if len(totals) != len(vectors) - 1:
+            raise ValueError("Hidden state count changed between images")
+        for i, (a, b) in enumerate(zip(vectors, vectors[1:])):
+            cosine, angle = distance(a, b)
+            totals[i][0] += cosine
+            totals[i][1] += angle
+    if not count:
+        raise ValueError("No images found")
+    if forward is None:
+        return {"mode": "preprocessing only", "documents": count}
+    return {"mode": "last prompt token", "documents": count, "pairs": [
+        {"from_state": i, "to_state": i + 1, "mean_cosine": cosine / count,
+         "mean_angle_radians": angle / count}
+        for i, (cosine, angle) in enumerate(totals)
+    ]}
 
-        similarities.append({
-            "block": i,
-            "next_block": i + 1,
-            "cosine_sim": avg_sim,
-            "angular_distance": ang_dist,
-            "redundancy": redundancy
-        })
 
-        print(f"Block {i:2d} -> {i+1:2d}    | {avg_sim:.4f}       | {ang_dist:.4f}                 | {redundancy}")
-
-    print("=" * 70)
-
-    # Sort by highest cosine similarity (most redundant)
-    sorted_pairs = sorted(similarities, key=lambda x: x["cosine_sim"], reverse=True)
-
-    print("\n🏆 Top 8 Most Redundant Consecutive Block Pairs:")
-    for rank, p in enumerate(sorted_pairs[:8], 1):
-        print(f"  {rank}. Block {p['block']} & {p['next_block']}: Sim = {p['cosine_sim']:.4f} (Angular Dist = {p['angular_distance']:.4f})")
-
-    # Recommend a contiguous window of 4 middle layers to prune (layers 12 to 24)
-    middle_candidates = [p for p in similarities if 10 <= p["block"] <= 26]
-    best_candidate = max(middle_candidates, key=lambda x: x["cosine_sim"])
-    rec_start = max(10, best_candidate["block"] - 1)
-    rec_end = rec_start + 4
-
-    print(f"\n💡 Pruning Recommendation:")
-    print(f"   Target middle layer range: Blocks [{rec_start} to {rec_end - 1}] (4 blocks total)")
-    print(f"   Reduces architecture from 35 layers -> 31 layers.")
-    print(f"   Expected parameter / compute reduction: ~11.4%")
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dataset", type=Path)
+    parser.add_argument("--device", default="cpu")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--model", type=Path, help="Local Transformers checkpoint directory")
+    mode.add_argument("--check-inputs", action="store_true", help="Only run preprocessing")
+    args = parser.parse_args()
+    if args.model and not args.model.is_dir():
+        parser.error("Supply a local Transformers checkpoint directory")
+    forward = None if args.check_inputs else activations(args.model.resolve(), args.device)
+    print(json.dumps(profile(cases(args.dataset), forward), indent=2))
 
 
 if __name__ == "__main__":
-    analyze_model_layers()
+    main()
