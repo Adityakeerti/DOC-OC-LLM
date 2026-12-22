@@ -5,7 +5,7 @@ The default extraction mode reads the printed academic header before transcribin
 1. A vision request reads only the table headings in their physical left-to-right order. The pipeline maps recognised labels to fields, including Hindi headings, and rejects an ambiguous subject or score layout.
 2. A second vision request reads each row left to right under that layout. Every row must have exactly one slot per column. Blank cells are null. The parser discards columns such as minimum passing marks and checks row counts when the layout read produced a count.
 3. A full-page read provides an independent candidate for comparison. If the two reads disagree, the record requires review. When the layout is ambiguous, the full-page reading remains available for review.
-4. Tesseract runs locally when installed and enabled. A score can be corrected only when the OCR finds a unique subject row with matching digits and English number words. An aligned subject code can be filled when the OCR corroborates the exact code next to that subject. Pydantic validates the final record and checks arithmetic and conflicting evidence.
+4. Tesseract runs locally when installed and enabled. It reads the original prepared image and an enlarged, higher-contrast copy. Conflicting readings between the two views require review. A score can be corrected only when the OCR finds a unique subject row with matching digits and English number words. An aligned subject code can be filled when the OCR corroborates the exact code next to that subject. Pydantic validates the final record and checks arithmetic and conflicting evidence.
 
 ## Configuration
 
