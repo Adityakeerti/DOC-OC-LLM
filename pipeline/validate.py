@@ -338,9 +338,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
     warnings = []
     board_text = ((marksheet.board or "") + " " + (marksheet.examination or "")).upper()
     is_icse = any(k in board_text for k in ["COUNCIL FOR THE INDIAN SCHOOL", "ICSE", "CISCE"])
-    is_karnataka = "KARNATAKA" in board_text
-    is_haryana = "HARYANA" in board_text
-
     # 1. Filter out category/header rows that are not subjects
     BOGUS_LABELS = [
         "ADDITIONAL SUBJECT", "ADDITIONAL", "COMPULSORY", "ELECTIVE",
@@ -364,21 +361,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
     # 2. Arithmetic reconciliation
     for subj in marksheet.subjects:
 
-        # Sanitize inflated subject max_marks (e.g. 500/600 grand total copied into subject)
-        if subj.max_marks is not None and subj.max_marks > 200.0:
-            subj.max_marks = 100.0
-
-        # Sanitize inflated subject total (e.g. 425/450 grand total copied into subject row)
-        if subj.total is not None and subj.total > 200.0:
-            if subj.theory is not None and subj.theory <= 100.0:
-                if subj.practical is not None and subj.practical <= 75.0 and subj.practical != subj.theory:
-                    subj.total = subj.theory + subj.practical
-                else:
-                    subj.total = subj.theory
-                    subj.practical = None
-                subj.max_marks = 100.0
-                warnings.append(f"{subj.name}: Corrected inflated total to score {subj.total}")
-
         # If ICSE: practical is always null
         if is_icse:
             subj.practical = None
@@ -386,37 +368,8 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
                 subj.theory = subj.total
             continue
 
-        # If total is missing:
-        if subj.total is None:
-            if subj.theory is not None and subj.practical is not None:
-                subj.total = subj.theory + subj.practical
-                warnings.append(f"{subj.name}: Auto-calculated Total to {subj.total} ({subj.theory} + {subj.practical})")
-            elif subj.theory is not None and subj.practical is None:
-                subj.total = subj.theory
-                warnings.append(f"{subj.name}: Auto-set Total to Theory ({subj.theory})")
-        # Conversely, if theory is missing but total is present and practical is None:
-        elif subj.theory is None and subj.total is not None and subj.practical is None:
-            pass  # Single-score marksheet (e.g. State board / Karnataka SSLC)
-
-        # If total is present and theory is present, but practical is missing:
-        if not is_haryana and not is_karnataka and subj.total is not None and subj.theory is not None and subj.practical is None:
-            diff = round(subj.total - subj.theory, 2)
-            if 0 < diff <= 75:
-                subj.practical = diff
-                warnings.append(
-                    f"{subj.name}: Auto-reconciled practical/internal assessment to {diff} "
-                    f"(Total {subj.total} - Theory {subj.theory})"
-                )
-
-        # Self-healing: Theory cannot exceed Total if Total is valid
-        if subj.theory is not None and subj.total is not None and subj.theory > subj.total:
-            if subj.practical is not None and subj.total >= subj.practical:
-                old_theory = subj.theory
-                subj.theory = round(subj.total - subj.practical, 2)
-                warnings.append(
-                    f"{subj.name}: Theory ({old_theory}) exceeded Total ({subj.total}) — misread subject code; "
-                    f"auto-reconciled Theory to {subj.theory} (Total {subj.total} - Practical {subj.practical})"
-                )
+        if subj.total is None and (subj.theory is not None or subj.practical is not None or subj.internal_assessment is not None):
+            warnings.append(f"{subj.name}: subject total is missing. Check the source row.")
 
         if component_conflict(subj):
             warnings.append(f"{subj.name}: component marks disagree with the total. Check each column.")
