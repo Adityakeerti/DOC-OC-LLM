@@ -9,6 +9,7 @@ import subprocess
 
 from PIL import Image, ImageOps
 
+from .grade_table import read_grade_grid
 from .numeric_table import apply_numeric_table
 from .validate import _clean_numeric, marks_in_words, parse_icse_grade_marks
 
@@ -136,9 +137,27 @@ def reconcile_readings(general: dict, aligned: dict | None, layout_warnings: lis
     if aligned is None:
         return result
 
-    lhs, rhs = unique_rows(general), unique_rows(aligned)
+    if isinstance(general.get("subjects"), list):
+        result["subjects"] = [dict(row) if isinstance(row, dict) else row
+                              for row in general["subjects"]]
+    lhs, rhs = unique_rows(result), unique_rows(aligned)
     if lhs.keys() != rhs.keys():
         warnings.append("The two reads found different subject rows. Review for missing or extra subjects.")
+    # A complete, unambiguous grade-only layout can recover missing names.
+    # A marks column, even if its cells are blank, rules out this path.
+    if aligned.get("_grade_only") and not layout_warnings:
+        rows = aligned["subjects"]
+        if (len(rhs) == len(rows) and compatible_grades(general, rows)
+                and all(row.get("grade") and _clean_numeric(row.get("grade_point")) is not None
+                        for row in rows)):
+            result["subjects"] = [{**row, "total": None} for row in rows]
+            warnings.append("Used the grade and grade point columns. Verify the academic rows.")
+            return result
+    for name in lhs.keys() & rhs.keys():
+        point = rhs[name].get("grade_point")
+        if _clean_numeric(point) is not None and lhs[name].get("grade_point") is None:
+            # Copy only the separate point cell, including on mixed marks tables.
+            lhs[name]["grade_point"] = point
     fields = ("theory", "practical", "internal_assessment", "total", "max_marks")
     for name in lhs.keys() & rhs.keys():
         original, position = lhs[name], rhs[name]
@@ -166,6 +185,31 @@ def read_ocr(binary: str, image: Image.Image, segmentation: str) -> str:
     return scan.stdout.decode("utf-8", errors="replace")
 
 
+def compatible_grades(data, grades):
+    """Do not replace independent marks, additional rows or corroborated totals."""
+    rows = data.get("subjects", [])
+    if not isinstance(rows, list) or len(rows) > len(grades):
+        return False
+    by_name = unique_rows({"subjects": grades})
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict) or row.get("total_evidence") or row.get("printed_total_words"):
+            return False
+        if any(_clean_numeric(row.get(k)) is not None
+               for k in ("theory", "practical", "internal_assessment", "max_marks")):
+            return False
+        match = by_name.get(normal_label(str(row.get("name") or "")))
+        if match is None and len(rows) == len(grades):
+            match = grades[i]
+        if row.get("total") is None:
+            continue
+        if not match or _clean_numeric(row["total"]) != _clean_numeric(match.get("grade_point")):
+            # The full-page reader can also misread the point digits when it
+            # has put FA and SA letter grades into both component slots.
+            if not all(re.fullmatch(r"[A-E][12]", str(row.get(k))) for k in ("theory", "practical")):
+                return False
+    return True
+
+
 def corroborate_totals(data: dict, image: Image.Image, aligned: dict | None = None) -> dict:
     if os.getenv("VLM_OCR_EVIDENCE", "1") == "0":
         return data
@@ -182,6 +226,16 @@ def corroborate_totals(data: dict, image: Image.Image, aligned: dict | None = No
     alternate = read_ocr(binary, enhanced, "4")
     evidence = original + "\n" + alternate
     corrected = apply_ocr_totals(data, evidence, aligned)
+    if (re.search(r"subject code and name", evidence, re.I)
+            and re.search(r"grade point average|\bCGPA\b", evidence, re.I)
+            and not re.search(r"\b(total marks|marks obtained|theory|practical)\b", evidence, re.I)
+            and min(source.size) >= 600
+            and not any("total" in row for row in unique_rows(aligned or {}).values())):
+        grades = read_grade_grid(source, lambda crop: read_ocr(binary, crop, "6"))
+        if grades and compatible_grades(corrected, grades) and compatible_grades(aligned or {}, grades):
+            warnings = list(corrected.get("_layout_warnings", []))
+            warnings.append("Read Class X grades and grade points from the scholastic grid. Verify the rows.")
+            return {**corrected, "subjects": grades, "_layout_warnings": warnings}
     rows = corrected.get("subjects")
     if isinstance(rows, list) and any(
         isinstance(row, dict) and (_clean_numeric(str(row.get("total")).partition("/")[0]) or 0) > 200

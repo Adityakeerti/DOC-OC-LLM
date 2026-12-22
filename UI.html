@@ -1168,7 +1168,7 @@
       $('subject-count').textContent = subjects.length + (subjects.length === 1 ? ' subject' : ' subjects');
       subjects.forEach(s => {
         const tr = document.createElement('tr');
-        const details = [s.code, s.category, s.term, s.assessment_status, s.credits != null ? `${s.credits} credits` : null];
+        const details = [s.code, s.category, s.term, s.assessment_status, s.grade_point != null ? `Grade point ${s.grade_point}` : null, s.credits != null ? `${s.credits} credits` : null];
         tr.innerHTML = `<td><strong>${esc(s.name)}</strong><br>${details.filter(Boolean).map(esc).join(' · ')}</td>
       <td class="r num">${esc(s.theory ?? '–')}</td><td class="r num">${esc(s.practical ?? '–')}</td>
       <td class="r num">${esc(s.internal_assessment ?? '–')}</td>

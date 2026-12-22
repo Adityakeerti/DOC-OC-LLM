@@ -26,6 +26,7 @@ export interface Subject {
   grade?: string | null
   category?: string | null
   code?: string | null
+  grade_point?: Mark
   credits?: Mark
   term?: string | null
   assessment_status?: string | null
@@ -153,6 +154,7 @@ export default function Workspace({
     { key: 'total', label: 'Total' },
     { key: 'max_marks', label: 'Max' },
     { key: 'grade', label: 'Grade' },
+    { key: 'grade_point', label: 'Grade point', optional: true },
     { key: 'credits', label: 'Credits', optional: true },
     { key: 'assessment_status', label: 'Assessment', optional: true },
   ]
@@ -180,7 +182,7 @@ export default function Workspace({
   let invalidMarks = false
   const subjects = result?.data.subjects?.map(subject => {
     const row: Record<string, unknown> = { ...subject }
-    for (const key of ['theory', 'practical', 'internal_assessment', 'total', 'max_marks', 'credits']) {
+    for (const key of ['theory', 'practical', 'internal_assessment', 'total', 'max_marks', 'grade_point', 'credits']) {
       const value = row[key]
       if (value == null) continue
       if (!/^\d+(?:\.\d+)?$/.test(String(value)) || !Number.isFinite(Number(value))) {

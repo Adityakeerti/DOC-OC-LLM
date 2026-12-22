@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 Role = Literal["code", "name", "max_marks", "minimum", "theory", "practical",
-               "internal_assessment", "total", "total_words", "grade", "credits", "ignore"]
+               "internal_assessment", "total", "total_words", "grade", "grade_point", "credits", "ignore"]
 Category = Literal["main", "additional", "optional", "component", "co-scholastic"]
 
 
@@ -29,7 +29,7 @@ class TableLayout(BaseModel):
     @model_validator(mode="after")
     def check_roles(self):
         roles = Counter(column.role for column in self.columns)
-        if roles["name"] != 1 or not roles.keys() & {"total", "theory", "grade", "internal_assessment"}:
+        if roles["name"] != 1 or not roles.keys() & {"total", "theory", "grade", "grade_point", "internal_assessment"}:
             raise ValueError("The academic table needs a subject column and a marks or grade column.")
         if any(count > 1 for role, count in roles.items() if role not in {"ignore", "minimum"}):
             raise ValueError("Multiple columns were assigned the same marks role.")
@@ -77,6 +77,7 @@ def header_role(label: str) -> Role:
                   "TOTAL OBT", "TOTAL OBTAINED", "PERCENTAGE MARKS", "MARKS IN FIGURES", "IN FIGURES"},
         "max_marks": {"MAX", "MAX MARKS", "MAXIMUM MARKS", "MAXIMUM", "FULL MARKS", "FULL MARK"},
         "minimum": {"MIN", "MIN MARKS", "MINIMUM", "MINIMUM MARKS", "PASS MARKS", "PASS MARK"},
+        "grade_point": {"GRADE POINT", "GRADE POINTS", "GRADE POINT GP", "GP"},
         "grade": {"GRADE", "GRADES", "POSITIONAL GRADE", "LETTER GRADE", "GR"},
         "total_words": {"IN WORDS", "MARKS IN WORDS", "TOTAL IN WORDS"},
         "credits": {"CREDIT", "CREDITS"},
@@ -181,6 +182,9 @@ def map_transcription(layout: TableLayout, transcription: dict) -> dict:
         if not subject["name"]:
             warnings.append(f"Subject row {index} has no readable name.")
         result["subjects"].append(subject)
+    roles = {column.role for column in layout.columns}
+    if {"grade", "grade_point"} <= roles <= {"name", "code", "grade", "grade_point"}:
+        result["_grade_only"] = True
     result["_layout_warnings"] = warnings
     return result
 
