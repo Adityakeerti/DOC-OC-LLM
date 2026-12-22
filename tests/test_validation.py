@@ -200,3 +200,11 @@ class ValidationTests(unittest.TestCase):
         sheet, notices = read(row("X", 85), student_info={"enrollment_number": "000012"})
         self.assertEqual(sheet.subjects[0].total, 85)
         self.assertTrue(any("Unrecognized" in m for m in notices))
+
+    def test_complete_english_words_in_subject_total(self):
+        for value, expected in (("SEVENTY NINE", 79), ("ninety-one", 91), ("EIGHTY", 80),
+                                ("ONE HUNDRED", 100), ("SEVENTY NINE marks", None),
+                                ("EIGHTY ZERO", None), ("A ONE", None), ("minimum seventy", None)):
+            sheet, _ = read(row("X", value, grade="A1"))
+            self.assertEqual(sheet.subjects[0].total, expected)
+            self.assertEqual(sheet.subjects[0].grade, "A1")
