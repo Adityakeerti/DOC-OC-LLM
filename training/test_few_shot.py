@@ -1,91 +1,78 @@
-import time
+"""Compare prompts on reviewed held-out scans. Use --live only with an authorized model."""
+import argparse
+from collections import Counter
+from importlib import import_module
 import json
-import httpx
-import sys
 from pathlib import Path
+import re
+import sys
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pipeline import prepare, validate
-from pipeline.extract import image_to_base64, clean_json_response, SYSTEM_PROMPT
+from benchmarks.benchmark import cases, evaluate
+from dataset.groups import gold_path
+from dataset.migrate_labels import read_gold
 
-API_URL = "http://localhost:8080/v1/chat/completions"
 
-# 1. Few-Shot Enhanced System Prompt with Concrete Ground-Truth Exemplars
-FEW_SHOT_SYSTEM_PROMPT = SYSTEM_PROMPT + """
-
----
-CRITICAL RESOLUTION RULES & FEW-SHOT EXAMPLES:
-
-1. CANDIDATE NAME EXTRACTION:
-   - On CBSE / State Board certificates, the student's name appears directly after "This is to certify that" or "Name of Candidate".
-   - "Mother's Name" and "Father's Name" appear below. NEVER assign the mother's or father's name as the student name!
-   
-Example Input Layout:
-   This is to certify that:  VANSH JAISWAL
-   Mother's Name:            MANJU JAISWAL
-   Father's Name:            RAJU JAISWAL
-Expected Output:
-   "student_info": {
-       "name": "VANSH JAISWAL",
-       "mother_name": "MANJU JAISWAL",
-       "father_name": "RAJU JAISWAL"
-   }
-
-2. MARKS NOTATION:
-   - Never output numbers with leading zeros (e.g. write 77, NOT 077).
-   - If practical / internal assessment is present, separate theory and practical:
-     Theory: 70, Practical: 20 -> total: 90
+EXAMPLES = """
+These fictional layouts illustrate field order. Never copy example values.
+Input: Name of candidate = DEMO CANDIDATE A, Mother's name = DEMO PARENT B
+Output fragment: {"student_info":{"name":"DEMO CANDIDATE A","mother_name":"DEMO PARENT B"}}
+Input: Father's name = DEMO PARENT C, This is to certify that DEMO CANDIDATE D
+Output fragment: {"student_info":{"name":"DEMO CANDIDATE D","father_name":"DEMO PARENT C"}}
 """
 
-def run_few_shot_test(image_path="dataset/12_3.jpg"):
-    print(f"\n=======================================================")
-    print(f" Testing Few-Shot In-Context Learning on: {image_path}")
-    print(f" Target: Verify if Few-Shot fixes Candidate Name resolution")
-    print(f"=======================================================\n")
 
-    img = prepare(image_path)
-    b64 = image_to_base64(img)
+def normalized(text):
+    return re.sub(r"[^\w]", "", str(text).casefold())
 
-    payload = {
-        "messages": [
-            {"role": "system", "content": FEW_SHOT_SYSTEM_PROMPT},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": "Extract all information from this marksheet into the specified JSON format strictly adhering to candidate name rules."},
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
-                ]
-            }
-        ],
-        "temperature": 0.05,
-        "max_tokens": 4096
-    }
 
-    t0 = time.time()
-    resp = httpx.post(API_URL, json=payload, timeout=120.0)
-    dt = time.time() - t0
-    resp.raise_for_status()
+def check_prompt(prompt, records):
+    """Reject known identity overlaps before the first request."""
+    prompt = normalized(prompt)
+    for record in records:
+        info = record["student_info"]
+        for key in ("name", "mother_name", "father_name", "roll_no", "unique_id", "index_no"):
+            value = normalized(info.get(key) or "")
+            if value and value in prompt:
+                raise ValueError("A reviewed identity appears in the prompt. Remove it before evaluation.")
 
-    raw_text = resp.json()["choices"][0]["message"]["content"]
-    cleaned = clean_json_response(raw_text)
-    data = json.loads(cleaned)
-    marksheet, warnings = validate(data)
 
-    print(f"⏱️ Extraction Time: {dt:.2f}s")
-    print(f"🏛️ Extracted Board: {marksheet.board}")
-    print(f"👤 Candidate Name : {marksheet.student_info.name}  <--- (Previous Zero-Shot: MANJU JAISAL)")
-    print(f"👩 Mother's Name  : {marksheet.student_info.mother_name}")
-    print(f"👨 Father's Name  : {marksheet.student_info.father_name}")
-    print(f"🆔 Roll Number    : {marksheet.student_info.roll_no}")
-    print(f"📚 Total Subjects : {len(marksheet.subjects)}")
-    print(f"🏆 Result Status  : {marksheet.result.status}")
-    if warnings:
-        print(f"⚠️ Warnings: {warnings}")
-    
-    if marksheet.student_info.name == "VANSH JAISWAL":
-        print("\n🎉 SUCCESS! Few-Shot prompt successfully resolved the Candidate Name ambiguity!")
-    else:
-        print(f"\nExtracted: {marksheet.student_info.name}")
+def compare(paths, labels, live=False):
+    engine = import_module("pipeline.extract")
+    stems = Counter(path.stem for path in paths)
+    reviewed = {}
+    for path in paths:
+        label = gold_path(labels, path.name, stems)
+        if label.is_file():
+            reviewed[path] = read_gold(label)
+    if not reviewed:
+        raise ValueError("No reviewed documents for this comparison")
+    check_prompt("\n".join((engine.SYSTEM_PROMPT, engine.USER_PROMPT, EXAMPLES,
+                            json.dumps(engine.MARKSHEET_SCHEMA))), reviewed.values())
+    result = {"requested": len(paths), "reviewed": len(reviewed), "mode": "prompt check only"}
+    if live:
+        result["mode"] = "live paired evaluation"
+        # Standalone, single-process experiment. Restore the production prompt on errors too.
+        for name, suffix in (("baseline", ""), ("few_shot", EXAMPLES)):
+            with patch.object(engine, "SYSTEM_PROMPT", engine.SYSTEM_PROMPT + suffix):
+                result[name] = evaluate(list(reviewed), labels)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dataset", type=Path)
+    parser.add_argument("--labels", type=Path)
+    parser.add_argument("--live", action="store_true", help="Send each reviewed test image twice")
+    args = parser.parse_args()
+    labels = args.labels or args.dataset / "ground_truth"
+    result = compare(cases(args.dataset, "test" if args.live else None, labels), labels, args.live)
+    print(json.dumps(result, indent=2))
+    if args.live:
+        return int(any(result[key]["completed"] != result["reviewed"] for key in ("baseline", "few_shot")))
+    return 0
+
 
 if __name__ == "__main__":
-    run_few_shot_test("dataset/12_3.jpg")
+    raise SystemExit(main())
