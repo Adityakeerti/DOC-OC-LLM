@@ -177,6 +177,16 @@ def reconcile_board_identity(marksheet: Marksheet) -> list[str]:
     return []
 
 
+def is_icse_class_x(marksheet: Marksheet) -> bool:
+    text = f"{marksheet.board or ''} {marksheet.examination or ''}"
+    if re.search(r"\b(?:XII|12(?:TH)?|ISC|INDIAN SCHOOL CERTIFICATE|SENIOR SECONDARY)\b", text, re.I):
+        return False
+    if re.search(r"\b(?:ICSE|INDIAN CERTIFICATE OF SECONDARY EDUCATION)\b", text, re.I):
+        return True
+    return bool(re.search(r"\b(?:CISCE|COUNCIL FOR THE INDIAN SCHOOL)\b", text, re.I)
+                and re.search(r"\b(?:CLASS\s+(?:X|10)|10TH)\b", text, re.I))
+
+
 def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
     """
     In ICSE (CISCE) marksheets, parent subjects (ENGLISH; HISTORY, CIVICS & GEOGRAPHY; SCIENCE)
@@ -188,36 +198,19 @@ def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
     Also grounds parent subject marks to the printed word grade (e.g. 'EIGHT SIX' -> 86.0).
     """
     warnings = []
-    board_text = ((marksheet.board or "") + " " + (marksheet.examination or "")).upper()
-    is_class_12 = bool(re.search(r"\b(XII|12|12TH|ISC|INTERMEDIATE|SENIOR|HSC)\b", board_text))
-
-    # In Class 12 / Intermediate, Physics, Chemistry, and Biology are distinct academic subjects,
-    # NEVER component sub-papers of Science!
+    if not is_icse_class_x(marksheet):
+        return warnings
     ICSE_SUB_PAPERS = {
         "ENGLISH LANGUAGE": "ENGLISH",
         "LITERATURE IN ENGLISH": "ENGLISH",
         "HISTORY & CIVICS": "HISTORY, CIVICS & GEOGRAPHY",
         "GEOGRAPHY": "HISTORY, CIVICS & GEOGRAPHY",
+        "PHYSICS": "SCIENCE",
+        "CHEMISTRY": "SCIENCE",
+        "BIOLOGY": "SCIENCE",
     }
-    if not is_class_12:
-        ICSE_SUB_PAPERS["PHYSICS"] = "SCIENCE"
-        ICSE_SUB_PAPERS["CHEMISTRY"] = "SCIENCE"
-        ICSE_SUB_PAPERS["BIOLOGY"] = "SCIENCE"
-
-    is_icse = any(k in board_text for k in [
-        "COUNCIL FOR THE INDIAN SCHOOL", "ICSE", "CISCE",
-        "INDIAN CERTIFICATE OF SECONDARY EDUCATION", "INDIAN SCHOOL CERTIFICATE"
-    ])
-
     subj_names_upper = {s.name.strip().upper(): s for s in marksheet.subjects}
     found_sub_papers = [name for name in subj_names_upper if name in ICSE_SUB_PAPERS]
-
-    has_parent_overlap = any(
-        ICSE_SUB_PAPERS[sp] in subj_names_upper for sp in found_sub_papers
-    )
-
-    if not (is_icse or (found_sub_papers and has_parent_overlap)):
-        return warnings
 
     parent_sub_marks: dict[str, list[Subject]] = {}
     for sp_name in found_sub_papers:
@@ -316,8 +309,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
     Filters out bogus header rows and auto-reconciles missing practical/IA marks.
     """
     warnings = []
-    board_text = ((marksheet.board or "") + " " + (marksheet.examination or "")).upper()
-    is_icse = any(k in board_text for k in ["COUNCIL FOR THE INDIAN SCHOOL", "ICSE", "CISCE"])
     headers = {"ADDITIONAL SUBJECT", "ADDITIONAL", "COMPULSORY", "ELECTIVE",
                "INTERNAL ASSESSMENT", "OVERALL RESULT", "RESULT"}
     absent = {"AB", "ABSENT", "EX", "EXEMPT", "EXEMPTED"}
@@ -335,13 +326,6 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
 
     # 2. Arithmetic reconciliation
     for subj in marksheet.subjects:
-
-        # If ICSE: practical is always null
-        if is_icse:
-            subj.practical = None
-            if subj.total is not None:
-                subj.theory = subj.total
-            continue
 
         if subj.total is None and (subj.theory is not None or subj.practical is not None or subj.internal_assessment is not None):
             warnings.append(f"{subj.name}: subject total is missing. Check the source row.")

@@ -142,3 +142,11 @@ class ValidationTests(unittest.TestCase):
         sheet, notices = read(row("X", 65), examination="Haryana Class X")
         self.assertIsNone(sheet.board)
         self.assertTrue(any("Issuing board" in m for m in notices))
+
+    def test_other_boards_keep_component_columns_and_standalone_subjects(self):
+        for board, exam in (("CBSE", "Class X"), ("CISCE", "Indian School Certificate"),
+                            ("CISCE", "Class XII"), ("CISCE", None)):
+            sheet, _ = read(row("English", 50), row("English Language", 40),
+                            row("Geography", 90, 70, 20), board=board, examination=exam)
+            self.assertEqual(len(sheet.subjects), 3)
+            self.assertEqual(sheet.subjects[-1].practical, 20)
