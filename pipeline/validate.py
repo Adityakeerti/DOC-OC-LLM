@@ -209,24 +209,21 @@ def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
         "CHEMISTRY": "SCIENCE",
         "BIOLOGY": "SCIENCE",
     }
-    subj_names_upper = {s.name.strip().upper(): s for s in marksheet.subjects}
-    found_sub_papers = [name for name in subj_names_upper if name in ICSE_SUB_PAPERS]
+    def key(name: str) -> str:
+        return " ".join(name.strip().upper().replace(",", "").replace(" AND ", " & ").split())
 
-    parent_sub_marks: dict[str, list[Subject]] = {}
-    for sp_name in found_sub_papers:
-        parent = ICSE_SUB_PAPERS[sp_name]
-        parent_sub_marks.setdefault(parent, []).append(subj_names_upper[sp_name])
-
-    cleaned_subjects: list[Subject] = []
-    seen_parents = set()
-
+    parent_keys = {key(s.name) for s in marksheet.subjects if s.total is not None}
+    cleaned_subjects = []
     for s in marksheet.subjects:
-        name_upper = s.name.strip().upper()
-        if name_upper in ICSE_SUB_PAPERS:
-            warnings.append(f"ICSE Layout: Pruned component paper '{s.name}' into parent '{ICSE_SUB_PAPERS[name_upper]}'")
+        name_upper = key(s.name)
+        parent = ICSE_SUB_PAPERS.get(name_upper)
+        if parent and key(parent) in parent_keys:
+            warnings.append(f"{s.name}: component paper listed under the printed {parent} row.")
             continue
+        if parent:
+            s.category = s.category or "component"
+            warnings.append(f"{s.name}: missing confirmed parent subject {parent}. Check the layout.")
 
-        seen_parents.add(name_upper)
         grade_val = parse_icse_grade_marks(s.grade)
 
         if grade_val is not None:
@@ -244,19 +241,6 @@ def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
         elif s.theory is not None and s.theory <= 100.0:
             s.total = s.theory
             s.practical = None
-        elif name_upper in parent_sub_marks:
-            sub_list = parent_sub_marks[name_upper]
-            sub_totals = [sub.total for sub in sub_list if sub.total is not None and sub.total <= 100.0]
-            if sub_totals:
-                avg_total = float(round(sum(sub_totals) / len(sub_totals)))
-                s.total = avg_total
-                s.theory = avg_total
-                s.practical = None
-                warnings.append(
-                    f"ICSE Layout: Reconciled parent subject '{s.name}' total to {avg_total} "
-                    f"from component papers average {sub_totals}"
-                )
-
         if s.total is not None and s.total > 100.0:
             if grade_val is not None:
                 s.total = grade_val
@@ -268,26 +252,6 @@ def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
 
     if marksheet.student_info.roll_no and re.match(r"^(?:No\.?\s*)?([A-Z]{1,3}\s*\d{6,9})$", marksheet.student_info.roll_no.strip()):
         warnings.append(f"Notice: '{marksheet.student_info.roll_no}' appears to be a certificate serial number. CISCE Roll No is the 7-digit Unique ID.")
-
-    # If a parent subject was missing from the extraction but its sub-papers were extracted:
-    for parent, sub_list in parent_sub_marks.items():
-        if parent not in seen_parents:
-            sub_totals = [sub.total for sub in sub_list if sub.total is not None and sub.total <= 100.0]
-            if sub_totals:
-                avg_total = float(round(sum(sub_totals) / len(sub_totals)))
-                cleaned_subjects.append(Subject(
-                    name=parent,
-                    theory=avg_total,
-                    practical=None,
-                    total=avg_total,
-                    max_marks=100.0,
-                    grade=None
-                ))
-                seen_parents.add(parent)
-                warnings.append(
-                    f"ICSE Layout: Synthesized parent subject '{parent}' with total {avg_total} "
-                    f"from component papers {sub_totals}"
-                )
 
     marksheet.subjects = cleaned_subjects
     return warnings
@@ -371,6 +335,8 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
         seen.add(key)
     if any(component_conflict(s) for s in marksheet.subjects):
         return warnings
+    if any((s.category or "").lower() == "component" for s in marksheet.subjects):
+        return ["Unresolved component papers prevent an aggregate check."]
     rule = re.sub(r"[-_\s]+", " ", marksheet.result.counting_rule or "").lower().strip()
     best_five = bool(re.fullmatch(r"best (?:of )?(?:5|five)(?: subjects)?", rule))
     if rule and not best_five and rule not in {"all", "all subjects", "compulsory", "main"}:
