@@ -45,11 +45,7 @@ def process_marksheet_ui(file_input):
 
 with gr.Blocks(title="DOC-OC v2 Universal Marksheet Engine") as demo:
     gr.Markdown("# 📑 DOC-OC v2 — Universal Marksheet Extraction Engine")
-    gr.Markdown(
-        "⚡ **Production React Dashboard**: Active at root [**/**](/).\n\n"
-        "📖 **Interactive Swagger Docs**: Available at [**/docs**](/docs).\n\n"
-        "🧪 **ZeroGPU Live Extractor**:"
-    )
+    gr.Markdown("Upload a marksheet to extract its fields. Compare the results and warnings with the original document.")
 
     with gr.Tabs():
         with gr.TabItem("🚀 Marksheet Extraction & Audit"):
@@ -61,40 +57,9 @@ with gr.Blocks(title="DOC-OC v2 Universal Marksheet Engine") as demo:
                     )
                     btn = gr.Button("⚡ Run Spatial VLM Extraction", variant="primary", size="lg")
                 with gr.Column(scale=1):
-                    json_out = gr.JSON(label="Extracted Structured Data (GBNF Constrained & Verified)")
-
-        with gr.TabItem("📊 Architecture & Benchmark Metrics"):
-            gr.Markdown(
-                """
-### ⚡ Day 2 Production Benchmarks vs Baseline
-| Metric | UI-TARS-7B-DPO (Baseline) | Gemma-4-E2B (Day 2 Optimized) | Impact |
-| :--- | :---: | :---: | :--- |
-| **Average Latency** | 36.55s | **6.28s** | **4.32x Speedup** 🚀 |
-| **JSON Schema Adherence** | 75.0% | **100.0%** | Guaranteed via C++ GBNF |
-| **Candidate Name Accuracy**| 90.0% | **100.0%** | Spatial layout disambiguation |
-| **Numeric Marks Precision**| 98.0% | **100.0%** | Self-healing arithmetic parity |
-| **VRAM Footprint** | 5.7 GB | **3.2 GB** | Fits in consumer GPUs |
-
----
-### 🌐 Full Production React Dashboard
-The standalone React single-page dashboard with side-by-side visual inspection, editable tables, and export features is available in the [`frontend/`](https://github.com/Adityakeerti/DOC-OC-LLM/tree/main/frontend) directory.
-Run locally via:
-```bash
-# Terminal 1: FastAPI Server
-python3 -m uvicorn api.app:app --host 0.0.0.0 --port 8000
-
-# Terminal 2: React Vite App
-cd frontend && npm run dev
-```
-"""
-            )
+                    json_out = gr.JSON(label="Extracted fields and review warnings")
 
     btn.click(fn=process_marksheet_ui, inputs=file_in, outputs=json_out, api_name="process")
 
 if __name__ == "__main__":
     demo.queue().launch()
-
-
-
-
-
