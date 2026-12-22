@@ -19,6 +19,25 @@ class SourceEvidenceTests(unittest.TestCase):
         bad = apply_ocr_totals(raw, "MATHEMATICS 095 NINETY SIX")
         self.assertEqual(bad["subjects"][0]["total"], 190)
 
+    def test_recover_only_unambiguous_printed_codes(self):
+        raw = {"subjects": [
+            {"name": "Earth Science", "total": 81}, {"name": "Science"},
+            {"name": "Music"}, {"name": "Music"}, {"name": "Art", "code": "021"},
+            {"name": "Drama"}, {"name": "History"}, {"name": "French"}, {"name": "Latin"},
+        ]}
+        source = ("007 | EARTHSCIENCE | 081\n007 Earth Science 081\n003 Music 065\n"
+                  "022 Art 090\n011 Drama 070\n012 Drama 070\n043 History 077\n"
+                  "055 French 080\n055 Latin 088")
+        aligned = {"subjects": [{"name": "History", "code": "044"}]}
+        result = apply_ocr_totals(raw, source, aligned)
+        self.assertEqual([row.get("code") for row in result["subjects"]],
+                         ["007", None, None, None, "021", None, None, None, None])
+        self.assertEqual(result["subjects"][0]["total"], 81)
+        self.assertNotIn("code", raw["subjects"][0])
+        for index in range(5, 10):
+            self.assertTrue(any(f"row {index}: conflicting subject codes" in warning
+                                for warning in result["_layout_warnings"]))
+
     def test_numeric_layout_accounts_for_max_and_absent_practical(self):
         up = ("Subject Max. Marks Theory Practical Total Grade\n"
               "HINDI 100 053 030 083 A2\n"
