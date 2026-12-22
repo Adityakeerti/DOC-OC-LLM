@@ -127,3 +127,10 @@ class ValidationTests(unittest.TestCase):
             sheet, warnings = read(*rows)
             self.assertIsNone(sheet.calculated)
             self.assertTrue(warnings)
+
+    def test_karnataka_location_is_not_the_issuing_board(self):
+        for board in ("CBSE", "Karnataka"):
+            sheet, _ = read(row("X", 85), board=board,
+                            student_info={"school_name": "School in Bengaluru"})
+            self.assertEqual(sheet.board, board)
+            self.assertEqual(sheet.calculated.percentage, "85.0%")
