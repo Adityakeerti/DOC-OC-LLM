@@ -146,47 +146,25 @@ def clean_json_response(text: str) -> str:
 
 _INPROCESS_MODEL = None
 _INPROCESS_PROCESSOR = None
-_INIT_ERROR = None
 
 
 def init_inprocess_vlm():
     """Initialize in-process Google Gemma-4-E2B VLM on ZeroGPU CUDA context at startup."""
-    global _INPROCESS_MODEL, _INPROCESS_PROCESSOR, _INIT_ERROR
+    global _INPROCESS_MODEL, _INPROCESS_PROCESSOR
     if _INPROCESS_MODEL is not None and _INPROCESS_PROCESSOR is not None:
         return _INPROCESS_MODEL, _INPROCESS_PROCESSOR
 
-    try:
-        import torch
-        from transformers import AutoProcessor
+    import torch
+    from transformers import AutoModelForImageTextToText, AutoProcessor
 
-        model_id = os.environ.get("VLM_MODEL_ID", "google/gemma-4-E2B-it")
-        hf_token = os.environ.get("HF_TOKEN") or None
-        print(f"📦 Preloading in-process VLM ({model_id}) on ZeroGPU...")
-        _INPROCESS_PROCESSOR = AutoProcessor.from_pretrained(model_id, token=hf_token)
-
-        try:
-            from transformers import AutoModelForMultimodalLM
-            _INPROCESS_MODEL = AutoModelForMultimodalLM.from_pretrained(
-                model_id,
-                torch_dtype=torch.bfloat16,
-                token=hf_token,
-            ).to("cuda")
-        except Exception:
-            from transformers import AutoModelForImageTextToText
-            _INPROCESS_MODEL = AutoModelForImageTextToText.from_pretrained(
-                model_id,
-                torch_dtype=torch.bfloat16,
-                token=hf_token,
-            ).to("cuda")
-
-        print("✅ In-process Gemma-4-E2B VLM initialized successfully!")
-        return _INPROCESS_MODEL, _INPROCESS_PROCESSOR
-    except Exception as e:
-        _INIT_ERROR = f"{type(e).__name__}: {e}"
-        print(f"⚠️ In-process VLM initialization error: {_INIT_ERROR}")
-        import traceback
-        traceback.print_exc()
-        return None, None
+    model_id = os.getenv("VLM_MODEL_ID", "google/gemma-4-E2B-it")
+    options = {"token": os.getenv("HF_TOKEN") or None, "revision": os.getenv("VLM_MODEL_REVISION") or None}
+    processor = AutoProcessor.from_pretrained(model_id, **options)
+    model = AutoModelForImageTextToText.from_pretrained(
+        model_id, dtype=torch.bfloat16, **options,
+    ).to("cuda")
+    _INPROCESS_MODEL, _INPROCESS_PROCESSOR = model, processor
+    return model, processor
 
 
 def extract_inprocess(image: Image.Image) -> dict:
@@ -194,11 +172,6 @@ def extract_inprocess(image: Image.Image) -> dict:
     global _INPROCESS_MODEL, _INPROCESS_PROCESSOR, _INIT_ERROR
     if _INPROCESS_MODEL is None or _INPROCESS_PROCESSOR is None:
         init_inprocess_vlm()
-
-    if _INPROCESS_MODEL is None or _INPROCESS_PROCESSOR is None:
-        raise RuntimeError(
-            f"In-process ZeroGPU Gemma-4-E2B is not ready. Init error: {_INIT_ERROR or 'Model weights not loaded'}"
-        )
 
     import torch
 
@@ -217,23 +190,10 @@ def extract_inprocess(image: Image.Image) -> dict:
         },
     ]
 
-    try:
-        inputs = _INPROCESS_PROCESSOR.apply_chat_template(
-            messages,
-            tokenize=True,
-            return_dict=True,
-            return_tensors="pt",
-            add_generation_prompt=True,
-            enable_thinking=False,
-        ).to("cuda")
-    except (TypeError, Exception):
-        inputs = _INPROCESS_PROCESSOR.apply_chat_template(
-            messages,
-            tokenize=True,
-            return_dict=True,
-            return_tensors="pt",
-            add_generation_prompt=True,
-        ).to("cuda")
+    inputs = _INPROCESS_PROCESSOR.apply_chat_template(
+        messages, tokenize=True, return_dict=True, return_tensors="pt",
+        add_generation_prompt=True, enable_thinking=False,
+    ).to("cuda")
 
     with torch.no_grad():
         generated_ids = _INPROCESS_MODEL.generate(
@@ -250,14 +210,38 @@ def extract_inprocess(image: Image.Image) -> dict:
         clean_up_tokenization_spaces=True,
     )
 
-    content = clean_json_response(output_text)
-    try:
-        return json.loads(content)
-    except json.JSONDecodeError as e:
-        raise RuntimeError(f"VLM returned invalid JSON: {e}\nRaw: {output_text[:500]}")
+    if len(generated_text_ids) >= MAX_OUTPUT_TOKENS:
+        raise ValueError("The extraction hit the output limit.")
+    return parse_response(output_text)
 
 
 # ── Main Function ─────────────────────────────────────────────────────────────
+
+def unique_fields(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("Extraction contains a duplicate field.")
+        obj[key] = value
+    return obj
+
+
+def reject_nonfinite(_value):
+    raise ValueError("Extraction contains a non-finite value.")
+
+
+def parse_response(content: str) -> dict:
+    if not isinstance(content, str):
+        raise ValueError("Extraction is missing a JSON response.")
+    try:
+        data = json.loads(clean_json_response(content), object_pairs_hook=unique_fields,
+                          parse_constant=reject_nonfinite)
+    except json.JSONDecodeError:
+        raise ValueError("Extraction returned invalid JSON.") from None
+    if not isinstance(data, dict):
+        raise ValueError("Extraction must be a JSON object.")
+    return data
+
 
 def selected_backend() -> str:
     backend = os.getenv("VLM_BACKEND", "http").strip().lower()
@@ -310,5 +294,7 @@ def extract(image: Image.Image) -> dict:
     timeout = float(os.getenv("VLM_TIMEOUT", "120"))
     response = httpx.post(url, json=payload, headers=headers, timeout=timeout)
     response.raise_for_status()
-    content = response.json()["choices"][0]["message"]["content"]
-    return json.loads(clean_json_response(content))
+    choice = response.json()["choices"][0]
+    if choice.get("finish_reason") != "stop":
+        raise ValueError("Extraction ended before normal completion.")
+    return parse_response(choice["message"]["content"])
