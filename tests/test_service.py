@@ -12,11 +12,16 @@ class PublicSamples(unittest.TestCase):
     def test_only_installed_synthetic_files_are_public(self):
         client = TestClient(service.app)
         with tempfile.TemporaryDirectory() as tmp, patch.object(service, 'SAMPLE_DIR', Path(tmp)):
-            (Path(tmp) / 'demo-cbse.png').write_bytes(b'demo')
-            (Path(tmp) / 'private.png').write_bytes(b'private')
+            from PIL import Image
+            demo = Path(tmp) / 'demo-cbse.png'
+            demo.write_bytes(b'version https://git-lfs.github.com/spec/v1\n')
+            self.assertEqual(client.get('/samples').json(), [])
+            self.assertEqual(client.get('/dataset/demo-cbse.png').status_code, 404)
+            Image.new('RGB', (3, 3)).save(demo)
+            (Path(tmp) / 'private.png').write_bytes(demo.read_bytes())
             (Path(tmp) / 'demo-state.png').symlink_to('private.png')
             self.assertEqual([s['file'] for s in client.get('/samples').json()], ['demo-cbse.png'])
-            self.assertEqual(client.get('/dataset/demo-cbse.png').content, b'demo')
+            self.assertEqual(client.get('/dataset/demo-cbse.png').content, demo.read_bytes())
             for url in ('/dataset/private.png', '/dataset/10_1.jpg', '/dataset/demo-state.png',
                         '/dataset/ground_truth/10_1.json', '/sample/ICSE_10th_sample.jpg'):
                 with self.subTest(url=url):
