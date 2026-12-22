@@ -124,6 +124,7 @@ class Subject(BaseModel):
     total: Optional[float] = None
     max_marks: Optional[float] = None
     grade: Optional[str] = None
+    grade_point: Optional[float] = None
     code: Optional[str] = None
     printed_total_words: Optional[str] = None
     total_evidence: Optional[str] = None
@@ -133,7 +134,7 @@ class Subject(BaseModel):
     credits: Optional[float] = None
     term: Optional[str] = None
 
-    @field_validator("theory", "practical", "internal_assessment", "credits", "total", "max_marks", mode="before")
+    @field_validator("theory", "practical", "internal_assessment", "credits", "grade_point", "total", "max_marks", mode="before")
     @classmethod
     def coerce_marks(cls, v):
         return _clean_numeric(v)
@@ -329,7 +330,7 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
     for subject in marksheet.subjects:
         name = subject.name.strip().upper()
         values = (subject.theory, subject.practical, subject.internal_assessment,
-                  subject.total, subject.max_marks, subject.grade, subject.assessment_status)
+                  subject.total, subject.max_marks, subject.grade, subject.grade_point, subject.assessment_status)
         if name in headers and all(value is None for value in values):
             continue
         if (subject.grade or "").strip().upper() in absent and not subject.assessment_status:
@@ -523,7 +524,7 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
     marksheet = Marksheet.model_validate(normalized)
     marksheet.calculated = None
     meaningful_rows = any(s.name.strip() and any(v is not None for v in
-                          (s.total, s.theory, s.practical, s.internal_assessment, s.grade, s.assessment_status))
+                          (s.total, s.theory, s.practical, s.internal_assessment, s.grade, s.grade_point, s.assessment_status))
                           for s in marksheet.subjects)
     if not meaningful_rows and not any(marksheet.result.model_dump().get(k) is not None
                                        for k in ("total_obtained", "status", "cgpa", "percentage")):

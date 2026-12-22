@@ -53,6 +53,7 @@ MARKSHEET_SCHEMA = {
                     "total": {"type": ["string", "null"]},
                     "max_marks": {"type": ["string", "null"]},
                     "grade": {"type": ["string", "null"]},
+                    "grade_point": {"type": ["string", "null"]},
                     "code": {"type": ["string", "null"]},
                     "internal_assessment": {"type": ["string", "null"]},
                     "assessment_status": {"type": ["string", "null"]},
