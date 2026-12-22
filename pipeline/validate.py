@@ -57,6 +57,28 @@ def normalize_marks(raw_data: dict) -> tuple[dict, list[str]]:
     return data, notices
 
 
+_SMALL_MARKS = dict(zip(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(),
+    range(20),
+))
+_TENS = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10)))
+
+
+def marks_in_words(value):
+    if not isinstance(value, str):
+        return None
+    words = re.split(r"[ -]+", value.strip().lower())
+    if words == ["one", "hundred"]:
+        return 100.0
+    if len(words) == 1:
+        return _SMALL_MARKS.get(words[0], _TENS.get(words[0]))
+    if len(words) == 2 and words[0] in _TENS and words[1] in _SMALL_MARKS:
+        unit = _SMALL_MARKS[words[1]]
+        if 1 <= unit <= 9:
+            return _TENS[words[0]] + unit
+    return None
+
+
 def clean_fields(row, fields, total, maximum, label, notices):
     value = row.get(total)
     if isinstance(value, str) and value.count("/") == 1:
@@ -75,6 +97,8 @@ def clean_fields(row, fields, total, maximum, label, notices):
         elif token in _ABSENCE and total == "total" and not row.get("assessment_status"):
             row["assessment_status"] = token
         row[field] = _clean_numeric(original)
+        if row[field] is None and field == "total":
+            row[field] = marks_in_words(original)
         if original is not None and token not in _MISSING | _ABSENCE and row[field] is None:
             notices.append(f"{label}: unreadable or invalid {field.replace('_', ' ')}. Verify the source.")
 
