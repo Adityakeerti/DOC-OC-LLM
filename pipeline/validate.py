@@ -7,6 +7,7 @@ Uses Pydantic for type-safe schemas and adds arithmetic sanity checks
 This catches VLM mistakes before the data reaches the user.
 """
 
+from datetime import date
 import math
 import re
 from typing import Optional
@@ -264,9 +265,6 @@ def reconcile_icse_subjects(marksheet: Marksheet) -> list[str]:
             warnings.append(f"{s.name}: unexpected component values on ICSE. Check the printed columns.")
         cleaned_subjects.append(s)
 
-    if marksheet.student_info.roll_no and re.match(r"^(?:No\.?\s*)?([A-Z]{1,3}\s*\d{6,9})$", marksheet.student_info.roll_no.strip()):
-        warnings.append(f"Notice: '{marksheet.student_info.roll_no}' appears to be a certificate serial number. CISCE Roll No is the 7-digit Unique ID.")
-
     marksheet.subjects = cleaned_subjects
     return warnings
 
@@ -311,13 +309,45 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
         if component_conflict(subj):
             warnings.append(f"{subj.name}: component marks disagree with the total. Check each column.")
 
-    # 3. Detect duplicate parents (Mother == Father slip)
-    if marksheet.student_info.mother_name and marksheet.student_info.father_name:
-        if marksheet.student_info.mother_name.strip().upper() == marksheet.student_info.father_name.strip().upper():
-            warnings.append(
-                f"Candidate parents conflict: Mother and Father have identical name '{marksheet.student_info.mother_name}'."
-            )
+    return warnings
 
+
+def check_identity(marksheet: Marksheet) -> list[str]:
+    student = marksheet.student_info
+    warnings = []
+    for field in ("name", "mother_name", "father_name"):
+        text = getattr(student, field)
+        if text and (any(ch.isdigit() for ch in text) or not any(ch.isalpha() for ch in text)):
+            warnings.append(f"Check the printed {field.replace('_', ' ')}.")
+    if student.mother_name and student.father_name and student.mother_name.casefold() == student.father_name.casefold():
+        warnings.append("The two parent names are identical. Check both labels.")
+    if student.dob:
+        text = student.dob.strip()
+        match = re.fullmatch(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})", text)
+        try:
+            if match:
+                date(int(match[3]), int(match[2]), int(match[1]))
+            elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+                date.fromisoformat(text)
+            else:
+                warnings.append("Date of birth format needs review against the document.")
+        except ValueError:
+            warnings.append("Date of birth is not a valid calendar date.")
+    board = marksheet.board or ""
+    exam = marksheet.examination or ""
+    if re.search(r"\bCBSE\b|CENTRAL BOARD OF SECONDARY EDUCATION", board, re.I):
+        year = re.findall(r"\b(?:19|20)\d{2}\b", exam)
+        if student.roll_no and (not re.fullmatch(r"[0-9]{7,8}", student.roll_no)
+                                or year and int(year[-1]) >= 2020 and len(student.roll_no) != 8):
+            warnings.append("CBSE roll number format needs review against the printed ID.")
+    if re.search(r"\b(?:CISCE|ICSE|ISC)\b|COUNCIL FOR THE INDIAN SCHOOL", f"{board} {exam}", re.I):
+        if student.roll_no and re.fullmatch(r"(?:No\.?\s*)?[A-Z]{1,3}\s*\d{6,9}", student.roll_no, re.I):
+            warnings.append("Roll number resembles a certificate serial. Check the printed Unique ID and Index Number.")
+        if student.unique_id and not re.fullmatch(r"\d{7}", student.unique_id):
+            warnings.append("CISCE Unique ID format needs review.")
+    for i, subject in enumerate(marksheet.subjects, 1):
+        if subject.total is not None and subject.grade and subject.grade.strip().upper() in _ABSENCE:
+            warnings.append(f"Subject row {i}: a numeric score conflicts with its absence or exemption grade.")
     return warnings
 
 
@@ -443,7 +473,7 @@ def validate(raw_data: dict) -> tuple[Marksheet, list[str]]:
 
     if numeric_warnings:
         marksheet.calculated = None
-    warnings = numeric_warnings + board_warnings + icse_warnings + arith_warnings + agg_warnings + verify_result(marksheet.result)
+    warnings = numeric_warnings + board_warnings + icse_warnings + arith_warnings + agg_warnings + check_identity(marksheet) + verify_result(marksheet.result)
     text = f"{marksheet.board or ''} {marksheet.examination or ''}"
     if re.search(r"\b(?:CISCE|ICSE|ISC|COUNCIL FOR THE INDIAN SCHOOL|INDIAN CERTIFICATE OF SECONDARY EDUCATION|INDIAN SCHOOL CERTIFICATE)\b", text, re.I):
         for subject in marksheet.subjects:
