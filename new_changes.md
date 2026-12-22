@@ -1,10 +1,10 @@
 # DOC-OC marksheet accuracy branch handoff
 
-This document covers the work on `codex/marksheet-accuracy` from the original base `75cb978` through `5133c56`. The 82 prior commits are listed below. The changes are on [the GitHub fix branch](https://github.com/Adityakeerti/DOC-OC-LLM/tree/codex/marksheet-accuracy). They were tested locally without merging into `main` or deploying to a hosted service.
+This document covers the work on `codex/marksheet-accuracy` from the original base `75cb978` through the CBSE grade-only fix in `7f2424c`. The changes are on [the GitHub fix branch](https://github.com/Adityakeerti/DOC-OC-LLM/tree/codex/marksheet-accuracy). They were tested locally without merging into `main` or deploying to a hosted service.
 
 ## Read this first
 
-- The goal is dependable unattended marksheet ingestion, with a requested accuracy target of roughly 99%. **That target remains unmet for complete records.** The latest verification matched all 79 reviewed printed numeric subject totals and 79 of 84 expected subject-total fields (94.0%). Full-record accuracy is 0/10 on the sheets with wider reference labels.
+- The goal is dependable unattended marksheet ingestion, with a requested accuracy target of roughly 99%. **That target remains unmet for complete records.** The latest replay matched **84/84 subject-total fields (100%)** across 15 reviewed sheets, including **79/79 printed numeric totals** and five expected blanks. **0/10 complete records** matched all reviewed fields on the sheets with wider labels.
 - The default pipeline reads the header first, transcribes fixed-position cells left to right, compares that reading with a separate full-page read, and uses local OCR to corroborate selected totals. It retains review warnings whenever the readings conflict.
 - `verification.automation_ready` is deliberately false on every extraction. Consumers must route results to review before import. HTTP 200 means the extraction completed. The `/submit` receipt records persistence of a submitted draft and its validation against the request schema.
 - Real student scans, labels, generated JSONL, and the evaluation manifest are local and Git-ignored. Only synthetic sample scans are served by this branch. Earlier Git history and the original branch still contain student files. Treat old checkouts and artifacts as private.
@@ -93,7 +93,7 @@ The layout-first verification before the subsequent OCR work passed **74 Python 
 
 Twenty-five of the 51 reviewed printed totals had OCR corroboration. All 25 matched the reviewed value. That is the observed accuracy of this subset on the development corpus. The two GPU results came from separate live runs with the same local Gemma 4 E2B GGUF model. The new run used one inference slot at first and three for the rest. The corpus was used during development and does not establish performance on unseen scans. There are no reviewed real FAIL or COMPARTMENT cases. Synthetic tests cover how the validator handles those statuses.
 
-## Latest debugging and ground-truth work
+## Earlier OCR and ground-truth work
 
 The follow-up found that downscaling obscured digits, `XXX` in an earlier blank cell blocked OCR matching, and a shorter subject name could match inside a longer one. Higher-resolution OCR preserves small text. Narrow glyph corrections require the adjoining printed words to agree. Full subject labels take precedence. The parser re-reads the table region when a subject contains a suspicious page total, including a copied fraction. Supported Indian state-board numeric-only layouts can corroborate a total from recognized printed headings, subject rows, and exact row arithmetic.
 
@@ -108,9 +108,26 @@ The follow-up found that downscaling obscured digits, `XXX` in an earlier blank 
 
 The five random scans represent five boards. They were previously unreviewed and manually labeled for printed subject totals. They helped guide the fixes, which makes these diagnostic results. Only two of the five matched the entire reviewed subject row set because of extra rows. The remaining five subject-total-field mistakes came from one grade-only sheet, where some grade points appeared as marks and some rows were missed. This round passed **77 Python tests**, the original 37-sheet regression replay, and API replay of all 97 source paths with final extracted data.
 
+## CBSE grade-only extraction and current accuracy
+
+The private comparison showed five mismatches on one sheet. Two language rows failed to match their reviewed names and three other subjects had a grade point in the total field. In a fresh trace, the header reader returned an unusable layout, so the positional transcription never ran. The full-page reader put letter grades in component fields and numbers in the total field. Reconciliation retained that fallback with a warning.
+
+[Table parsing](pipeline/table.py) now recognizes a separate `grade_point` column. [Reconciliation](pipeline/ocr_evidence.py) can recover rows from a complete grade-only layout. When the layout read fails on a two-year CBSE sheet, [local OCR](pipeline/grade_table.py) straightens the scholastic grid and reads the subject labels and Class X overall grade and GP columns separately. Recovery requires the printed headings and matching row counts. Mixed marks tables retain numeric totals, even when a mark equals the grade point. Validation and both review interfaces keep `grade`, `grade_point` and `total` separate.
+
+| Reviewed measure | Before | After |
+| --- | ---: | ---: |
+| Printed numeric subject totals | 79/79 | 79/79 |
+| Subject totals expected to be blank | 0/5 | 5/5 |
+| All subject-total fields | 79/84 (94.0%) | 84/84 (100%) |
+| Exact records on sheets with wider labels | 0/10 | 0/10 |
+
+The replay reapplied local OCR and validation to saved predictions on 15 distinct reviewed scans. Five sheets have only subject-total references. A separate fresh model run on the affected scan recovered all five academic names, codes, grades and grade points with `total: null`. The corpus guided development, so these results do not estimate accuracy on unseen sheets. Manual review remains required.
+
+All 81 Python tests passed, including four [synthetic regression tests](tests/test_table_pipeline.py). The 37-image replay and frontend build also passed. The original scan, labels and generated report remain private.
+
 ## Priorities for the next agent
 
-1. **Handle grade-only sheets and surplus rows.** Distinguish grade points from printed marks, preserve academic grade-only rows, and identify co-scholastic or section rows without dropping real electives.
+1. **Test additional grade layouts and surplus rows.** Check other formats and identify co-scholastic or section rows without dropping real electives.
 2. **Ground names, IDs, and subject codes.** Use independently read label/value pairs and keep leading zeros. Names and roll numbers stayed at 6/10 and 8/10. Subject-code coverage is still the weakest score.
 3. **Build a holdout set.** Use authorized, independently reviewed scans covering more boards, layouts, image quality levels, and genuine FAIL and COMPARTMENT cases. Keep each student and duplicate scan in a single split. Compare proposed changes on the same inputs and record coverage, errors, and exact record match separately.
 4. **Keep unattended import gated.** Review the original scan before approving a draft. Any future change to `automation_ready` needs evidence for every field consumed downstream and a measured false-accept rate on a holdout set.
@@ -119,7 +136,7 @@ To undo a specific pushed change, use `git revert <commit>` on the fix branch. F
 
 ## Complete branch commit index
 
-The following record is chronological through `5133c56`.
+The following record is chronological through `7f2424c`.
 
 | Commit | Change |
 | --- | --- |
@@ -205,3 +222,5 @@ The following record is chronological through `5133c56`.
 | [`80e43f3`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/80e43f3c1fe7fc09959119fa926395ae57ceddd8) | Document marksheet accuracy branch for agent handoff |
 | [`e5373ab`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/e5373abd09fd49ec46d9974e2450a2065c500c77) | Corroborate Indian board score columns and add private ground-truth reports |
 | [`5133c56`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/5133c561cb9f18bab46e31ca24f954643abe0a79) | Record corpus coverage and distinguish score accuracy from full records |
+| [`50940da`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/50940daab0f66af0ff1445e8176699841be3efbe) | Update agent handoff with source evidence and ground-truth verification |
+| [`7f2424c`](https://github.com/Adityakeerti/DOC-OC-LLM/commit/7f2424c6f6dadf10be0ab74c14ee796083b91df9) | Separate CBSE grade points from marks and recover grade-only academic rows |
