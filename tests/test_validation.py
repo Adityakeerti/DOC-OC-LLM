@@ -150,3 +150,12 @@ class ValidationTests(unittest.TestCase):
                             row("Geography", 90, 70, 20), board=board, examination=exam)
             self.assertEqual(len(sheet.subjects), 3)
             self.assertEqual(sheet.subjects[-1].practical, 20)
+
+    def test_icse_parent_must_be_printed(self):
+        sheet, warnings = read(row("Physics", 82), board="ICSE")
+        self.assertEqual([(s.name, s.total) for s in sheet.subjects], [("Physics", 82)])
+        self.assertIsNone(sheet.calculated)
+        self.assertTrue(any("missing confirmed parent" in m for m in warnings))
+        sheet, _ = read(row("History Civics & Geography", 90), row("Geography", 82), board="ICSE")
+        self.assertEqual(len(sheet.subjects), 1)
+        self.assertEqual(sheet.subjects[0].total, 90)
