@@ -7,14 +7,16 @@ COPY frontend/ ./
 ENV VITE_USE_LOCAL_API=true
 RUN npm run build
 
-# Stage 2: Build llama-server from source (universal CPU + CUDA compatible)
+# Stage 2: Build llama-server from source (portable CPU build)
 FROM ubuntu:22.04 AS llama-builder
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git build-essential cmake ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 RUN git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /llama.cpp && \
-    cmake -B /llama.cpp/build -S /llama.cpp -DGGML_BUILD_EXAMPLES=OFF -DGGML_BUILD_SERVER=ON && \
+    cmake -B /llama.cpp/build -S /llama.cpp -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF \
+        -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_OPENSSL=OFF \
+        -DLLAMA_USE_PREBUILT_UI=OFF && \
     cmake --build /llama.cpp/build --target llama-server -j$(nproc)
 
 # Stage 3: Final Production Container (Hugging Face Spaces & Cloud Compatible)
@@ -30,6 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy llama-server binary from Stage 2
 COPY --from=llama-builder /llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
+RUN llama-server --version
 
 # Set up user for Hugging Face Spaces compliance (uid 1000)
 RUN useradd -m -u 1000 user
