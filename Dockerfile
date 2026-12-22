@@ -4,15 +4,16 @@ WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
-ENV VITE_USE_LOCAL_API=true
 RUN npm run build
 
 # Stage 2: Build llama-server from source (portable CPU build)
-FROM ubuntu:22.04 AS llama-builder
+FROM python:3.11-slim AS llama-builder
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update && apt-get install -y --no-install-recommends \
     git build-essential cmake ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
+ARG LLAMA_BUILD_JOBS=4
 ARG LLAMA_CPP_REV=58b4833a34600790b5daa4ef51e6c165b496bd41
 RUN git init /llama.cpp && \
     git -C /llama.cpp fetch --depth 1 https://github.com/ggml-org/llama.cpp.git "$LLAMA_CPP_REV" && \
@@ -20,14 +21,15 @@ RUN git init /llama.cpp && \
     cmake -B /llama.cpp/build -S /llama.cpp -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF \
         -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_OPENSSL=OFF \
         -DLLAMA_USE_PREBUILT_UI=OFF && \
-    cmake --build /llama.cpp/build --target llama-server -j$(nproc)
+    cmake --build /llama.cpp/build --target llama-server -j"$LLAMA_BUILD_JOBS"
 
 # Stage 3: Final Production Container (Hugging Face Spaces & Cloud Compatible)
 FROM python:3.11-slim
 WORKDIR /app
 
 # Install system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     libgomp1 \
