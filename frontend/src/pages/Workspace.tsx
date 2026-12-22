@@ -21,6 +21,7 @@ export interface Subject {
   practical?: Mark
   internal_assessment?: Mark
   total?: Mark
+  total_evidence?: string | null
   max_marks?: Mark
   grade?: string | null
   category?: string | null
@@ -50,6 +51,11 @@ export interface ExtractionResult {
     calculated?: (Totals & { basis: string }) | null
   }
   warnings?: string[]
+  verification?: {
+    status: 'review_required' | 'unverified'
+    automation_ready: boolean
+    corroborated_subject_totals: number
+  }
   timing?: {
     preprocess?: number
     extract?: number
@@ -197,6 +203,11 @@ export default function Workspace({
   })
   const exportJson = invalidMarks || !result ? null : JSON.stringify({
     data: { ...result.data, subjects }, warnings, timing: result.timing,
+    verification: result.verification && {
+      ...result.verification,
+      status: warnings.length ? 'review_required' : result.verification.status,
+      corroborated_subject_totals: (subjects ?? []).filter(row => row.total_evidence != null).length,
+    },
   }, null, 2)
 
   const copyJson = async () => {
@@ -325,6 +336,9 @@ export default function Workspace({
 
               <section role="status" className="review-notices">
                 <strong>{warnings.length ? 'Review required' : 'Compare the extracted fields with the document'}</strong>
+                {result.verification?.automation_ready === false && (
+                  <p>This extraction requires review before import.</p>
+                )}
                 {warnings.length > 0 && (
                   <ul>{warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>
                 )}
