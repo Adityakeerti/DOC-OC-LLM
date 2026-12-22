@@ -383,6 +383,23 @@ def invalid_range(subject: Subject) -> bool:
                    for v in values))
 
 
+def repeated_score_column(subjects: list[Subject], result: Result) -> Optional[str]:
+    if len({s.name.strip().casefold() for s in subjects if s.name.strip()}) < 3:
+        return None
+    pairs = {(s.total, s.max_marks) for s in subjects}
+    if len(pairs) != 1:
+        return None
+    score, maximum = next(iter(pairs))
+    if score is None or maximum is None or score <= 0:
+        return None
+    if (score, maximum) == (result.total_obtained, result.maximum_marks):
+        return "Every subject repeats the printed grand total and maximum. Check the score columns."
+    grades = {s.grade.strip().casefold() for s in subjects if s.grade and s.grade.strip()}
+    if score == maximum and len(grades) > 1:
+        return "Every subject score equals its maximum but the grades differ. Check the score columns."
+    return None
+
+
 def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
     """
     Cross-check printed results without filling in absent fields.
@@ -428,6 +445,9 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
             return ["Best five needs at least five comparable subjects. Check maxima and missing rows."]
         academic_subjs = sorted(academic_subjs, key=lambda s: s.total, reverse=True)[:5]
         basis = "best five by total"
+    repeated = repeated_score_column(academic_subjs, marksheet.result)
+    if repeated:
+        return warnings + [repeated]
     sum_obtained = sum(s.total for s in academic_subjs)
     sum_max = None
     if all(s.max_marks is not None for s in academic_subjs):

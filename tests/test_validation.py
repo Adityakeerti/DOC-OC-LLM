@@ -208,3 +208,16 @@ class ValidationTests(unittest.TestCase):
             sheet, _ = read(row("X", value, grade="A1"))
             self.assertEqual(sheet.subjects[0].total, expected)
             self.assertEqual(sheet.subjects[0].grade, "A1")
+
+    def test_repeated_maxima_and_copied_aggregate_require_review(self):
+        rows = [row(name, 100, grade=grade) for name, grade in zip("ABC", ("A2", "B1", "A3"))]
+        sheet, warnings = read(*rows)
+        self.assertTrue(any("grades differ" in message for message in warnings))
+        self.assertIsNone(sheet.calculated)
+        self.assertEqual([s.total for s in sheet.subjects], [100, 100, 100])
+        sheet, _ = read(*(row(name, 100, grade="A1") for name in "ABC"))
+        self.assertEqual(sheet.calculated.total_obtained, 300)
+        sheet, warnings = read(*(row(name, 360, maximum=500) for name in "ABC"),
+                              result={"total_obtained": 360, "maximum_marks": 500})
+        self.assertTrue(any("repeats the printed grand total" in message for message in warnings))
+        self.assertIsNone(sheet.calculated)
