@@ -61,7 +61,7 @@ console.log('Warnings:', warnings);`
             <div className="dev-name">Aditya Keerti</div>
             <div className="dev-title">Lead Architect & ML Systems Engineer</div>
             <p className="dev-bio">
-              Architected DOC-OC v2 — pioneering offline edge Vision-Language Model inference with C++ GBNF grammar constrained decoding, ShortGPT layer redundancy profiling, and self-healing document validation.
+              Built DOC-OC v2 for extracting and reviewing academic records.
             </p>
             <div className="dev-socials">
               <a href="https://youtu.be/OsfTcbbgvao" target="_blank" rel="noopener noreferrer" className="text-link" style={{ color: '#ef4444', fontWeight: 600 }}>YouTube Benchmark</a>
@@ -83,7 +83,7 @@ console.log('Warnings:', warnings);`
         <div className="tile-content">
           <h2 className="display-lg">API Integration & Local Quickstart</h2>
           <p className="tile-lead" style={{ maxWidth: 680 }}>
-            Query the DOC-OC v2 FastAPI backend directly using standard HTTP clients or launch your own 100% offline edge node.
+            The examples use a FastAPI service running locally on port 8000.
           </p>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 24, width: '100%', alignItems: 'start' }}>
@@ -128,16 +128,16 @@ console.log('Warnings:', warnings);`
             {/* Right Column: Local Inference Engine Setup */}
             <div className="gradient-spotlight-card">
               <div className="card-badge-dot" style={{ backgroundColor: '#22c55e' }}></div>
-              <div className="card-title">Run Locally for Sub-7s Edge Inference</div>
+              <div className="card-title">Run the API locally</div>
               <p className="card-desc" style={{ fontSize: 14, color: 'rgba(255, 255, 255, 0.85)', lineHeight: 1.5, marginBottom: 12 }}>
-                To achieve the 6.28s extraction latency showcased in our <a href="https://youtu.be/OsfTcbbgvao" target="_blank" rel="noopener noreferrer" style={{ color: '#ef4444', textDecoration: 'underline', fontWeight: 600 }}>YouTube Benchmark Demonstration</a>, run Gemma-4-E2B locally with full GPU offload:
+                Start the local inference service and FastAPI in separate terminals. Latency depends on the input and the hardware.
               </p>
               
               <div style={{ background: 'rgba(0,0,0,0.4)', borderRadius: 8, padding: '12px 16px', fontFamily: 'monospace', fontSize: 12, color: '#38bdf8', marginBottom: 16 }}>
                 <div># 1. Start local llama.cpp VLM server</div>
                 <div style={{ color: '#22c55e' }}>./start_server.sh gemma</div>
                 <div style={{ marginTop: 8 }}># 2. Launch FastAPI backend</div>
-                <div style={{ color: '#22c55e' }}>python app.py</div>
+                <div style={{ color: '#22c55e' }}>python -m uvicorn api.app:app --port 8000</div>
               </div>
 
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>

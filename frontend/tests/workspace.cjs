@@ -49,6 +49,9 @@ async function checkLegacy(browser) {
     assert.equal(await page.locator('#kpi-status').textContent(), data.result?.status || '–')
   }
   assert.equal(await page.locator('#kpi-pct').textContent(), '0%')
+  assert.equal(await page.locator('#kpi-latency').textContent(), '–')
+  assert.doesNotMatch(await page.locator('body').innerText(), /100%|Zero-Error|Verified/)
+  assert.match(await page.locator('#view-benchmark').textContent(), /26\/45/)
   data = extended
   await upload()
   assert.equal(await page.locator('#subjects-tbody td').nth(3).textContent(), '15')
@@ -109,6 +112,10 @@ async function main() {
       assert.doesNotMatch(text, /Parity Certified|Verification Complete|Arithmetic Valid/)
       assert.equal(await page.locator('.result-card tbody tr').count(), data.subjects.length)
     }
+    await page.goto('http://192.168.1.10:8000/')
+    assert.match(await page.locator('body').innerText(), /26 of 45/)
+    await page.getByRole('button', {name: 'Architecture & Benchmarks', exact: true}).click()
+    assert.match(await page.locator('body').innerText(), /26\/45/)
     for (const data of fixtures) await render(data)
     for (const result of [{status: null}, {}, undefined, null]) {
       await render({...sample, result}, [])

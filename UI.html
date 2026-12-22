@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DOC-OC v2 – Universal Marksheet Extraction</title>
+  <title>DOC-OC v2 – Marksheet Extraction</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
@@ -827,7 +827,7 @@
 <body>
 
   <header class="topbar">
-    <div class="brand">DOC-OC <span>v2 Production</span></div>
+    <div class="brand">DOC-OC <span>v2</span></div>
     <nav class="nav">
       <button class="nav-btn active" id="tab-playground" onclick="switchView('playground')">Extraction</button>
       <button class="nav-btn" id="tab-benchmark" onclick="switchView('benchmark')">Benchmark</button>
@@ -873,7 +873,7 @@
             <div class="loader-overlay" id="loader-overlay">
               <div class="loader-ring"></div>
               <div class="loader-label" id="loader-timer">Extracting: 0.0s</div>
-              <div class="loader-stage">VLM Vision & GBNF Constrained Decoding</div>
+              <div class="loader-stage">Waiting for the extraction service</div>
             </div>
           </div>
         </div>
@@ -895,12 +895,12 @@
               <div class="cell">
                 <div class="cell-label">Inference time</div>
                 <div class="cell-val" id="kpi-latency">–</div>
-                <div class="cell-sub">Warm, VLM only</div>
+                <div class="cell-sub">Reported by service</div>
               </div>
               <div class="cell">
-                <div class="cell-label">Schema adherence</div>
-                <div class="cell-val ok">100%</div>
-                <div class="cell-sub">GBNF constrained</div>
+                <div class="cell-label">Warnings</div>
+                <div class="cell-val" id="warning-count">–</div>
+                <div class="cell-sub">Review the original</div>
               </div>
               <div class="cell">
                 <div class="cell-label">Total marks</div>
@@ -910,7 +910,7 @@
               <div class="cell">
                 <div class="cell-label">Result</div>
                 <div class="cell-val" id="kpi-status">–</div>
-                <div class="cell-sub">Verified & grounded</div>
+                <div class="cell-sub">Extracted status</div>
               </div>
             </div>
 
@@ -934,7 +934,7 @@
 
             <div class="card">
               <div class="card-head">
-                <h3 id="info-board">Board</h3><span class="tag ok" id="badge-recon">Verified</span>
+                <h3 id="info-board">Board</h3>
               </div>
               <div class="fields">
                 <div class="field"><span>Candidate name</span><b id="info-name">–</b></div>
@@ -975,8 +975,8 @@
             <!-- Self-Healing Validation & Audit Card -->
             <div class="card" id="card-warnings" style="display:none">
               <div class="card-head">
-                <h3>Self-Healing Engine Audit</h3>
-                <span class="tag ok">Zero-Error Grounded</span>
+                <h3>Review warnings</h3>
+
               </div>
               <div style="padding: 12px 16px; font-size: 12px; color: var(--text2); display: flex; flex-direction: column; gap: 6px;" id="warnings-list">
               </div>
@@ -984,7 +984,7 @@
 
             <div class="card">
               <div class="card-head">
-                <h3>Structured JSON output</h3><span class="card-meta">RFC 8259 Validated via Pydantic</span>
+                <h3>Structured JSON output</h3>
               </div>
               <pre class="json-pre" id="raw-json"></pre>
             </div>
@@ -997,188 +997,16 @@
     <section class="view" id="view-benchmark">
       <div class="bench">
         <div>
-          <h1>Production Benchmark & Architecture Audit</h1>
-          <p class="bench-lede">DOC-OC v2 evaluated across authentic multi-board Indian educational boards on local reference testbed hardware using llama.cpp with CUDA, FlashAttention-2, and GBNF constrained logit grammar masking. Note: Deployed web instances on free cloud tiers experience cold-start and queue latency; for the verified real-time benchmark run, see the <a href="https://youtu.be/OsfTcbbgvao" target="_blank" rel="noopener noreferrer" style="color: #ef4444; font-weight: 600; text-decoration: underline;">YouTube Benchmark Demonstration</a>.</p>
+          <h1>Historical extraction results</h1>
+          <p class="bench-lede">The saved Phase 1 Gemma run returned records for all 8 documents. A review compared each record with the printed marksheet. These results describe that run only.</p>
         </div>
-
-        <div class="strip c6">
-          <div class="cell">
-            <div class="cell-label">Warm latency (avg)</div>
-            <div class="cell-val">7.12 s</div>
-            <div class="cell-sub ok">4.1× faster than 27.12 s baseline</div>
-          </div>
-          <div class="cell">
-            <div class="cell-label">Cold start</div>
-            <div class="cell-val">8.11 s</div>
-            <div class="cell-sub">Includes 1.83s model-to-VRAM load</div>
-          </div>
-          <div class="cell">
-            <div class="cell-label">Decode throughput</div>
-            <div class="cell-val">83</div>
-            <div class="cell-sub">tokens per second</div>
-          </div>
-          <div class="cell">
-            <div class="cell-label">Schema adherence</div>
-            <div class="cell-val ok">100.0%</div>
-            <div class="cell-sub">GBNF logit masking</div>
-          </div>
-          <div class="cell">
-            <div class="cell-label">VRAM Footprint</div>
-            <div class="cell-val">3.2 GB</div>
-            <div class="cell-sub">of 6.0 GB (100% GPU offload)</div>
-          </div>
-          <div class="cell">
-            <div class="cell-label">Cost per document</div>
-            <div class="cell-val">$0.00</div>
-            <div class="cell-sub">Fully offline & private</div>
-          </div>
+        <div class="strip c4">
+          <div class="cell"><div class="cell-label">Board matches</div><div class="cell-val">3/8</div></div>
+          <div class="cell"><div class="cell-label">Name matches</div><div class="cell-val">5/8</div></div>
+          <div class="cell"><div class="cell-label">Identifier matches</div><div class="cell-val">5/8</div></div>
+          <div class="cell"><div class="cell-label">Numeric subject totals matched</div><div class="cell-val">26/45</div></div>
         </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h3>Multi-Board Model Comparison</h3><span class="card-meta">Indian Academic Marksheet Benchmark</span>
-          </div>
-          <table class="wide">
-            <thead>
-              <tr>
-                <th>Model & Pipeline</th>
-                <th>Engine & Configuration</th>
-                <th class="r">Avg Latency</th>
-                <th class="r">Throughput</th>
-                <th class="r">Schema Adherence</th>
-                <th class="r">VRAM</th>
-                <th class="c">Production Verdict</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr class="hl">
-                <td><strong>Gemma-4-E2B (DOC-OC v2)</strong></td>
-                <td>llama.cpp CUDA, 0 reasoning budget, GBNF logit mask</td>
-                <td class="r num ok">7.12 s</td>
-                <td class="r num">83 tok/s</td>
-                <td class="r num ok">100.0%</td>
-                <td class="r num">3.2 GB</td>
-                <td class="c"><span class="tag ok">Production (Active)</span></td>
-              </tr>
-              <tr>
-                <td>Gemma-4-E2B (Default Reasoning)</td>
-                <td>llama.cpp CUDA, default reasoning token budget</td>
-                <td class="r num">27.12 s</td>
-                <td class="r num">76 tok/s</td>
-                <td class="r num">100.0%</td>
-                <td class="r num">2.7 GB</td>
-                <td class="c"><span class="tag">Baseline</span></td>
-              </tr>
-              <tr>
-                <td>UI-TARS-7B-DPO</td>
-                <td>vLLM / llama.cpp standard decoding</td>
-                <td class="r num">36.55 s</td>
-                <td class="r num">38 tok/s</td>
-                <td class="r num warn">75.0%</td>
-                <td class="r num">5.7 GB</td>
-                <td class="c"><span class="tag bad">RFC 8259 Octal Slips</span></td>
-              </tr>
-              <tr>
-                <td>Qwen2.5-VL-3B-Instruct</td>
-                <td>llama.cpp GBNF grammar constraint</td>
-                <td class="r num">–</td>
-                <td class="r num">–</td>
-                <td class="r num bad">0.0%</td>
-                <td class="r num">3.1 GB</td>
-                <td class="c"><span class="tag bad">GBNF Logit Crash</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="three">
-          <div class="card">
-            <div class="card-head">
-              <h3>Live Latency by Board Sample</h3><span class="card-meta">Warm VLM Latency</span>
-            </div>
-            <div class="bar-row"><span>ISC 12th (icse.jpg)</span>
-              <div class="bar"><i style="width:62%"></i></div><span class="num">6.32 s</span>
-            </div>
-            <div class="bar-row"><span>CBSE 10th (cbse.pdf)</span>
-              <div class="bar"><i style="width:79%"></i></div><span class="num">8.15 s</span>
-            </div>
-            <div class="bar-row"><span>CBSE 12th (12_3.jpg)</span>
-              <div class="bar"><i style="width:100%"></i></div><span class="num">10.28 s</span>
-            </div>
-            <div class="bar-row"><span>UBSE 12th (uk2.pdf)</span>
-              <div class="bar"><i style="width:68%"></i></div><span class="num">6.95 s</span>
-            </div>
-            <div class="bar-row"><span>UBSE 10th (uk.pdf)</span>
-              <div class="bar"><i style="width:82%"></i></div><span class="num">8.45 s</span>
-            </div>
-            <div class="bar-row"><span>BSEH 12th (Haryana)</span>
-              <div class="bar"><i style="width:56%"></i></div><span class="num">5.78 s</span>
-            </div>
-            <div class="bar-row"><span>BSEH 10th (Haryana)</span>
-              <div class="bar"><i style="width:72%"></i></div><span class="num">7.44 s</span>
-            </div>
-            <div class="bar-row"><span>UPMSP 10th (UP Board)</span>
-              <div class="bar"><i style="width:71%"></i></div><span class="num">7.32 s</span>
-            </div>
-            <div class="bar-row"><span>ICSE 10th (10_1.jpg)</span>
-              <div class="bar"><i style="width:70%"></i></div><span class="num">7.20 s</span>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Vision Preprocessing & Tokens</h3><span class="card-meta">Resolution Optimization</span>
-            </div>
-            <div class="bar-row"><span>Lanczos 1600 px</span>
-              <div class="bar"><i class="g" style="width:57%"></i></div><span class="num">768 tok</span>
-            </div>
-            <div class="bar-row"><span>Unscaled 4K Scan</span>
-              <div class="bar"><i class="n" style="width:100%"></i></div><span class="num">1344 tok</span>
-            </div>
-            <div class="note">Vector-rendering via PyMuPDF (2.5× matrix) paired with 1600px Lanczos downscaling cuts visual tokens by 43% while preserving high-contrast 8pt table font strokes.</div>
-            <div class="bar-row" style="border-top:1px solid var(--line)"><span>Render & Orientation</span>
-              <div class="bar"><i class="g" style="width:52%"></i></div><span class="num">0.042 s</span>
-            </div>
-            <div class="bar-row"><span>High-Fi Base64 Encode</span>
-              <div class="bar"><i class="g" style="width:48%"></i></div><span class="num">0.038 s</span>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Layer Redundancy (ShortGPT)</h3><span class="card-meta">Blocks 0–34 Cosine Sim.</span>
-            </div>
-            <table>
-              <thead>
-                <tr>
-                  <th>Block Group</th>
-                  <th>Cosine Sim.</th>
-                  <th class="c">Verdict</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Blocks 0–5 (Visual Grounding)</td>
-                  <td class="num">0.762</td>
-                  <td class="c"><span class="tag warn">Preserve</span></td>
-                </tr>
-                <tr>
-                  <td>Blocks 14–15 (Peak Redundancy)</td>
-                  <td class="num">0.8953</td>
-                  <td class="c"><span class="tag info">Prunable</span></td>
-                </tr>
-                <tr>
-                  <td>Blocks 30–34 (Token Head)</td>
-                  <td class="num">0.781</td>
-                  <td class="c"><span class="tag warn">Preserve</span></td>
-                </tr>
-              </tbody>
-            </table>
-            <div class="note">Angular distance on Blocks 14–15 is 0.147. Gemma-4 PLE embedding tensors are preserved to ensure sliding-window KV cache consistency during quantized execution.</div>
-          </div>
-        </div>
-
-        <p class="foot">Benchmarked on local reference hardware (CUDA 12.x, FlashAttention-2, Q4_K_M, C++ GBNF grammar engine). Note: Live cloud deployments run on shared free instances; latency will vary. Refer to the <a href="https://youtu.be/OsfTcbbgvao" target="_blank" rel="noopener noreferrer" style="color: #ef4444; text-decoration: underline;">YouTube benchmark video</a> for dedicated hardware execution.</p>
+        <p class="foot">The comparison allowed equivalent board names and differences in name capitalization and spacing. It used the printed Unique ID for CISCE. Numeric totals include additional scored subjects. Headings, grade-only rows and component papers were excluded. Extra predicted rows received no penalty.</p>
       </div>
     </section>
   </main>
@@ -1250,12 +1078,8 @@
       }
     }
 
-    function safeNum(val, dec = 2) {
-      if (val === null || val === undefined || val === '') return null;
-      if (typeof val === 'number') return isNaN(val) ? null : val.toFixed(dec);
-      const cleaned = String(val).replace(/[^0-9.-]/g, '');
-      const parsed = parseFloat(cleaned);
-      return isNaN(parsed) ? String(val) : parsed.toFixed(dec);
+    function seconds(value, decimals = 2) {
+      return Number.isFinite(value) && value >= 0 ? value.toFixed(decimals) + ' s' : '–';
     }
 
     async function uploadAndExtract(file, signal) {
@@ -1298,28 +1122,25 @@
 
     function renderResults(res) {
       const d = res.data, t = res.timing || {}, warnings = res.warnings || [];
-      const prep = Number(t.preprocess) || 0.08;
-      const infer = Number(t.extract) || 6.21;
-      const val = Number(t.validate) || 0.02;
-      const total = prep + infer + val;
-
-      $('kpi-latency').textContent = (safeNum(infer, 2) || '0.00') + ' s';
+      const { preprocess: prep, extract: infer, validate: val } = t;
+      const total = [prep, infer, val].every(x => Number.isFinite(x) && x >= 0) ? prep + infer + val : null;
+      $('warning-count').textContent = warnings.length;
+      $('kpi-latency').textContent = seconds(infer);
       const pct = d.result?.percentage;
       $('kpi-marks').textContent = d.result?.total_obtained ?? '–';
-      $('kpi-pct').textContent = pct != null && pct !== '' ? (String(pct).includes('%') ? pct : pct + '%') : '–';
+      const pctText = String(pct ?? '').trim();
+      $('kpi-pct').textContent = /^\d+(?:\.\d+)?$/.test(pctText) ? pctText + '%' : pctText || '–';
       const status = d.result?.status || '–', st = $('kpi-status');
       st.textContent = status;
       st.className = 'cell-val ' + (status === 'PASS' ? 'ok' : status === 'FAIL' ? 'bad' : '');
 
-      $('waterfall-total').textContent = 'Total ' + (safeNum(total, 2) || '0.00') + ' s';
-      $('timing-prep').textContent = 'Preprocess ' + (safeNum(prep, 3) || '0.000') + ' s';
-      $('timing-infer').textContent = 'VLM ' + (safeNum(infer, 2) || '0.00') + ' s';
-      $('timing-val').textContent = 'Validate ' + (safeNum(val, 3) || '0.000') + ' s';
-      const pp = Math.max(2, (prep / total) * 100);
-      const vp = Math.max(1, (val / total) * 100);
-      $('seg-prep').style.width = pp + '%';
-      $('seg-val').style.width = vp + '%';
-      $('seg-infer').style.width = (100 - pp - vp) + '%';
+      $('waterfall-total').textContent = 'Total ' + seconds(total);
+      $('timing-prep').textContent = 'Preprocess ' + seconds(prep, 3);
+      $('timing-infer').textContent = 'VLM ' + seconds(infer);
+      $('timing-val').textContent = 'Validate ' + seconds(val, 3);
+      for (const [id, duration] of [['seg-prep', prep], ['seg-infer', infer], ['seg-val', val]]) {
+        $(id).style.width = (total ? duration / total * 100 : 0) + '%';
+      }
 
       const si = d.student_info || {};
       $('info-board').textContent = d.board || 'Board';
