@@ -1104,8 +1104,10 @@
         if (!payload?.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) {
           throw new Error('Missing extraction data');
         }
+        extractedPayload = payload.verification
+          ? { ...payload.data, verification: payload.verification }
+          : payload.data;
         renderResults(payload);
-        extractedPayload = payload.data;
         $('results-empty').style.display = 'none';
         $('results-stream').style.display = 'flex';
         $('btn-copy').style.display = 'inline-flex';
@@ -1175,17 +1177,23 @@
         tbody.appendChild(tr);
       });
 
-      // Render warnings / self-healing audit
+      // Render review notices.
       const wCard = $('card-warnings');
       const wList = $('warnings-list');
-      if (warnings && warnings.length > 0) {
+      const messages = res.verification?.automation_ready === false
+        ? ['Review this extraction before import.', ...warnings] : warnings;
+      if (messages.length > 0) {
         wCard.style.display = 'block';
-        wList.innerHTML = warnings.map(w => `<div>⚡ <strong>Audit:</strong> ${esc(w)}</div>`).join('');
+        wList.replaceChildren(...messages.map(message => {
+          const row = document.createElement('div');
+          row.textContent = message;
+          return row;
+        }));
       } else {
         wCard.style.display = 'none';
       }
 
-      $('raw-json').textContent = JSON.stringify(d, null, 2);
+      $('raw-json').textContent = JSON.stringify(extractedPayload, null, 2);
     }
 
     function copyJson() {

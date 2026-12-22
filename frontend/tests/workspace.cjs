@@ -32,13 +32,14 @@ async function checkLegacy(browser) {
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
   let data
+  let verification
   const alerts = []
   page.on('dialog', dialog => { alerts.push(dialog.message()); dialog.dismiss() })
   await page.route('**/*', route => {
     const u = new URL(route.request().url())
     if (u.origin !== 'http://review.test') return route.abort()
     if (u.pathname === '/') return route.fulfill({ path: path.resolve('../UI.html') })
-    if (u.pathname === '/process') return route.fulfill({ json: {data}, status: data ? 200 : 500 })
+    if (u.pathname === '/process') return route.fulfill({ json: {data, verification}, status: data ? 200 : 500 })
     return route.abort()
   })
   await page.goto('http://review.test/')
@@ -53,7 +54,11 @@ async function checkLegacy(browser) {
   assert.doesNotMatch(await page.locator('body').innerText(), /100%|Zero-Error|Verified/)
   assert.match(await page.locator('#view-benchmark').textContent(), /26\/45/)
   data = extended
+  verification = {status: 'review_required', automation_ready: false, corroborated_subject_totals: 1}
   await upload()
+  assert.deepEqual(JSON.parse(await page.locator('#raw-json').textContent()).verification, verification)
+  assert.match(await page.locator('#warnings-list').textContent(), /Review this extraction before import/)
+  verification = undefined
   assert.equal(await page.locator('#subjects-tbody td').nth(3).textContent(), '15')
   assert.match(await page.locator('#info-calculated').textContent(), /65.*component sum/)
   data = null
