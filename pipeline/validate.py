@@ -338,25 +338,20 @@ def check_arithmetic(marksheet: Marksheet) -> list[str]:
     warnings = []
     board_text = ((marksheet.board or "") + " " + (marksheet.examination or "")).upper()
     is_icse = any(k in board_text for k in ["COUNCIL FOR THE INDIAN SCHOOL", "ICSE", "CISCE"])
-    # 1. Filter out category/header rows that are not subjects
-    BOGUS_LABELS = [
-        "ADDITIONAL SUBJECT", "ADDITIONAL", "COMPULSORY", "ELECTIVE",
-        "INTERNAL ASSESSMENT", "SUPW", "OVERALL RESULT", "RESULT",
-        "WORK EXPERIENCE", "HEALTH & PHYSICAL EDUCATION", "GENERAL STUDIES",
-        "PHYSICAL & HEALTH EDUCATION", "HEALTH & PHYSICAL", "GENERAL AWARENESS"
-    ]
-    cleaned_subjects = []
-    for s in marksheet.subjects:
-        norm_name = s.name.strip().upper()
-        if any(norm_name == b or norm_name.startswith(b + " ") for b in BOGUS_LABELS):
-            warnings.append(f"Filtered out non-academic/co-scholastic row: '{s.name}'")
+    headers = {"ADDITIONAL SUBJECT", "ADDITIONAL", "COMPULSORY", "ELECTIVE",
+               "INTERNAL ASSESSMENT", "OVERALL RESULT", "RESULT"}
+    absent = {"AB", "ABSENT", "EX", "EXEMPT", "EXEMPTED"}
+    kept = []
+    for subject in marksheet.subjects:
+        name = subject.name.strip().upper()
+        values = (subject.theory, subject.practical, subject.internal_assessment,
+                  subject.total, subject.max_marks, subject.grade, subject.assessment_status)
+        if name in headers and all(value is None for value in values):
             continue
-        # Skip rows with no numeric marks and no grade
-        if s.theory is None and s.practical is None and s.total is None and not s.grade:
-            warnings.append(f"Filtered out empty row: '{s.name}'")
-            continue
-        cleaned_subjects.append(s)
-    marksheet.subjects = cleaned_subjects
+        if (subject.grade or "").strip().upper() in absent and not subject.assessment_status:
+            subject.assessment_status = subject.grade.strip().upper()
+        kept.append(subject)
+    marksheet.subjects = kept
 
     # 2. Arithmetic reconciliation
     for subj in marksheet.subjects:
@@ -404,6 +399,15 @@ def reconcile_aggregate_results(marksheet: Marksheet) -> list[str]:
                for s in marksheet.subjects if invalid_range(s)]
     if invalid:
         return invalid
+    seen = set()
+    for subject in marksheet.subjects:
+        name = re.sub(r"\W+", "", subject.name.casefold())
+        if not name:
+            return ["An unnamed subject row prevents an aggregate check."]
+        key = (name, (subject.term or "").strip().casefold())
+        if key in seen:
+            return ["Duplicate subject rows prevent an aggregate check."]
+        seen.add(key)
     if any(component_conflict(s) for s in marksheet.subjects):
         return warnings
     rule = re.sub(r"[-_\s]+", " ", marksheet.result.counting_rule or "").lower().strip()

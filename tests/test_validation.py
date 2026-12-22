@@ -118,3 +118,12 @@ class ValidationTests(unittest.TestCase):
         self.assertIsNone(sheet.subjects[0].total)
         self.assertIsNone(sheet.subjects[1].practical)
         self.assertEqual(sheet.subjects[1].max_marks, 250)
+
+    def test_subject_presence_and_uniqueness(self):
+        sheet, _ = read(row("Elective English", 94), row("Math", None, grade="AB"))
+        self.assertEqual([s.name for s in sheet.subjects], ["Elective English", "Math"])
+        self.assertEqual(sheet.subjects[1].assessment_status, "AB")
+        for rows in [(row("Math", 72), row("MATH", 72)), (row("", 80),)]:
+            sheet, warnings = read(*rows)
+            self.assertIsNone(sheet.calculated)
+            self.assertTrue(warnings)
