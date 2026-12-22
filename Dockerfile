@@ -13,7 +13,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git build-essential cmake ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
-RUN git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /llama.cpp && \
+ARG LLAMA_CPP_REV=58b4833a34600790b5daa4ef51e6c165b496bd41
+RUN git init /llama.cpp && \
+    git -C /llama.cpp fetch --depth 1 https://github.com/ggml-org/llama.cpp.git "$LLAMA_CPP_REV" && \
+    git -C /llama.cpp checkout --detach FETCH_HEAD && \
     cmake -B /llama.cpp/build -S /llama.cpp -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF \
         -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_OPENSSL=OFF \
         -DLLAMA_USE_PREBUILT_UI=OFF && \
@@ -40,8 +43,8 @@ ENV HOME=/home/user
 ENV PATH="/home/user/.local/bin:$PATH"
 
 # Install Python requirements
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements-http.txt .
+RUN pip install --no-cache-dir -r requirements-http.txt
 
 # Copy source files
 COPY api/ ./api/

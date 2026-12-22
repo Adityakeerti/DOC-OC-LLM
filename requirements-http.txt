@@ -1,0 +1,10 @@
+# FastAPI with a local llama-server or a configured VLM_API_URL (Python 3.11+).
+anyio==4.15.1
+fastapi==0.142.2
+uvicorn[standard]==0.54.0
+httpx==0.28.1
+pydantic==2.13.5
+pillow==12.3.0
+PyMuPDF==1.28.2
+python-multipart==0.0.32
+huggingface_hub==2.8.0
