@@ -24,3 +24,14 @@ class ExtractTests(unittest.TestCase):
             with self.assertRaises(httpx.ReadTimeout):
                 extractor.extract(Image.new("RGB", (2, 2)))
             fallback.assert_not_called()
+
+    def test_incomplete_or_invalid_output_is_rejected(self):
+        for content in ('{"a": 1, "a": 2}', '{"score": NaN}', '[]', '{"unclosed"', None):
+            with self.assertRaises(ValueError):
+                extractor.parse_response(content)
+        with patch.dict("os.environ", {"VLM_BACKEND": "http"}), \
+                patch.object(extractor.httpx, "post") as send:
+            send.return_value.json.return_value = {"choices": [
+                {"finish_reason": "length", "message": {"content": '{"score": 70}'}}]}
+            with self.assertRaisesRegex(ValueError, "normal completion"):
+                extractor.extract(Image.new("RGB", (2, 2)))
