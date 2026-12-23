@@ -212,6 +212,10 @@ def main():
         "known_pdf_render_links": len(renders),
         "transform_links": len(links),
         "transform_groups": sum(len(group) > 1 for group in candidate_groups),
+        "candidate_only_scan_groups": sum(group.isdisjoint(reviewed) for group in candidate_groups),
+        "unreviewed_hashes_linked_to_reviewed": sum(
+            len(group - reviewed.keys()) for group in candidate_groups if not group.isdisjoint(reviewed)
+        ),
         "transform_links_involving_reviewed": sum(
             first in reviewed or second in reviewed for first, second in links
         ),
