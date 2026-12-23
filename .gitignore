@@ -41,3 +41,18 @@ frontend/node_modules/
 # Local raw datasets (prevent large binary commits)
 MainDataset/
 TestSamples/
+
+# Dataset artifacts and student data stay local.
+/dataset/*/
+/dataset/*.jpg
+/dataset/*.jpeg
+/dataset/*.png
+/dataset/*.webp
+/dataset/*.pdf
+/dataset/manifest.json
+/dataset/groundtruth.md
+/dataset/finetuning_reviewed.private.jsonl
+/training/data/
+/results/
+/frontend/public/dataset/
+/frontend/dist/dataset/
