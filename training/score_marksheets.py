@@ -250,16 +250,14 @@ def _gguf_generator(port):
     return generate
 
 
-def _transformers_generator(adapter):
+def _transformers_generator(adapter, model_id=None, revision=None):
     import torch
 
-    from training.finetune_marksheets import load_base
+    from training.finetune_marksheets import MODEL_ID, MODEL_REVISION, load_adapter, load_base
 
-    model, processor = load_base()
+    model, processor = load_base(model_id or MODEL_ID, revision or MODEL_REVISION)
     if adapter is not None:
-        from peft import PeftModel
-
-        model = PeftModel.from_pretrained(model, adapter, local_files_only=True)
+        model = load_adapter(model, adapter)
     model.eval()
 
     def generate(image):
@@ -270,7 +268,7 @@ def _transformers_generator(adapter):
             enable_thinking=False,
             return_dict=True,
             return_tensors="pt",
-        ).to(model.device)
+        ).to(device="cuda", dtype=torch.bfloat16)
         with torch.inference_mode():
             generated = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
         new_tokens = generated[0, inputs.input_ids.shape[-1]:]
@@ -285,8 +283,8 @@ def _transformers_generator(adapter):
 def _infer(args, labels):
     import os
 
-    if args.backend == "gguf" and args.adapter is not None:
-        raise ValueError("Use the Transformers backend for PEFT adapters")
+    if args.backend == "gguf" and any((args.adapter, args.model, args.revision)):
+        raise ValueError("Choose the GGUF model when starting llama-server")
     if args.adapter is not None and not args.adapter.is_dir():
         raise ValueError("The adapter must be a local directory")
     destination = args.predictions.resolve()
@@ -296,7 +294,10 @@ def _infer(args, labels):
     old_umask = os.umask(0o077)
     try:
         destination.parent.mkdir(parents=True, exist_ok=True)
-        generate = _gguf_generator(args.port) if args.backend == "gguf" else _transformers_generator(args.adapter)
+        if args.backend == "gguf":
+            generate = _gguf_generator(args.port)
+        else:
+            generate = _transformers_generator(args.adapter, args.model, args.revision)
         with destination.open("x", encoding="utf-8") as stream:
             for index, (row_id, label) in enumerate(labels.items(), 1):
                 try:
@@ -322,6 +323,8 @@ def main():
     infer.add_argument("--backend", choices=("gguf", "transformers"), required=True)
     infer.add_argument("--port", default=18081, type=int)
     infer.add_argument("--adapter", type=Path)
+    infer.add_argument("--model", help="Local Gemma checkpoint directory or cached HF identifier.")
+    infer.add_argument("--revision", help="Gemma checkpoint revision, if using a cached HF identifier.")
     score.add_argument("--scope", choices=("reviewed_record", "printed_subject_totals_only"))
     score.add_argument("--filter-predictions", action="store_true", help="Use a subset of a larger prediction file.")
     args = parser.parse_args()

@@ -50,3 +50,32 @@ for split in train validation development_test totals_regression; do
 done
 .venv/bin/python -m unittest discover -s tests -p 'test_marksheet_*.py' -v
 ```
+
+## Local LoRA setup
+
+The training entry point uses the same Gemma prompt, schema, and image preprocessing as the evaluation runner. The native runtime uses NF4 weights with BF16 compute, keeps Gemma's frozen per-layer token embedding on CPU, and sends only the selected embeddings to CUDA. It freezes the vision encoder and updates rank-4 LoRA weights on language attention query and value projections. Loss covers the reviewed JSON completion. Prompt tokens and values outside a record's reviewed scope are masked. The five totals-only sheets are outside training and checkpoint selection.
+
+A shape-only CUDA preflight used a zero-filled checkpoint with the native tensor shapes. It completed one optimizer step on the longest training example (1,534 tokens), with 669,696 trainable parameters. PyTorch peaked at 2,527.7 MiB allocated and 2,734 MiB reserved. The preflight also verified that a saved adapter could be reloaded for generation. These measurements verify the execution path and approximate memory use. Accuracy requires the pretrained checkpoint.
+
+From the repo root on Linux with a CUDA 13.2-capable driver, install the pinned Python 3.12 environment and fetch the public checkpoint. Only the model download uses the network.
+
+```bash
+umask 077
+DOC_OC_FT_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/dococ-gemma-ft"
+GEMMA_REV=4adf15748de9e1a0097b6274cee9c15836c41c37
+GEMMA_MODEL="$DOC_OC_FT_DIR/gemma-4-E2B-it-$GEMMA_REV"
+FT_PY="$DOC_OC_FT_DIR/venv/bin/python"
+[ -x "$FT_PY" ] || uv venv --python 3.12 "$DOC_OC_FT_DIR/venv"
+uv pip install --python "$FT_PY" -r training/requirements-finetuning.txt
+"$DOC_OC_FT_DIR/venv/bin/hf" download google/gemma-4-E2B-it \
+  --revision "$GEMMA_REV" --local-dir "$GEMMA_MODEL"
+printf '%s  %s\n' \
+  2db5482b20d746879bb3ef79b5203e9075a2e2b98f54ec7c2f281c1477ddc550 \
+  "$GEMMA_MODEL/model.safetensors" | sha256sum --check
+"$FT_PY" -m training.audit_marksheet_dataset --write
+"$FT_PY" -m training.finetune_marksheets --model "$GEMMA_MODEL" \
+  --train training/data/reviewed_train.jsonl \
+  --validation training/data/reviewed_validation.jsonl --probe
+```
+
+The probe measures one optimizer step on the longest training example. For a full run after a passing probe, replace `--probe` with `--epochs 3 --output training/data/gemma-adapters`. Evaluate the saved epoch adapters on `reviewed_validation.jsonl` using `training.score_marksheets infer --backend transformers --model "$GEMMA_MODEL" --adapter <local adapter directory>` and the same `score` subcommand as the baseline. Run the matched native base through the same command with the adapter argument omitted. Choose the epoch with the highest raw exact-record count on validation, breaking ties by the number of correct reviewed fields and then by the earlier epoch. Freeze the selected adapter, model revision, preprocessing, prompt, and scoring code before scoring the development-test split. The GGUF baseline uses a different checkpoint and decoding runtime.
