@@ -61,3 +61,6 @@ TestSamples/
 
 # Private per-sheet comparison and extracted student data.
 /dataset/groundtruth.md
+
+# Private canonical fine-tuning references.
+/dataset/finetuning_reviewed.private.jsonl
