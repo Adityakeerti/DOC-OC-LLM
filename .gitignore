@@ -22,6 +22,7 @@ ENV/
 *.pt
 *.pth
 *.onnx
+*.safetensors
 *.tar.gz
 
 # Cache & Temporary files
@@ -51,7 +52,8 @@ TestSamples/
 /dataset/*.pdf
 /dataset/manifest.json
 /dataset/groundtruth.md
-/dataset/finetuning_reviewed.private.jsonl
+*.private.json
+*.private.jsonl
 /training/data/
 /results/
 /frontend/public/dataset/
