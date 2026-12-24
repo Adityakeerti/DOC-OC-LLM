@@ -6,7 +6,7 @@ No independent, human-labeled holdout was available. The final holdout contains 
 
 Gemma 4 E2B Instruct ran directly on the images using its Q4_0 GGUF and multimodal projector with the existing first-page, EXIF, and 1600-pixel preprocessing. The shared prompt asks for printed values and preserves identifiers as strings. The local server constrained the response to the JSON schema. All 15 requests produced parseable JSON objects, and all 15 passed through the existing validator. An independent rerun using the committed CLI reproduced the raw responses byte for byte.
 
-Exact-record scoring requires every reviewed field to match and every reviewed subject row to have a one-to-one match, with no extra rows. The scorer preserves identifier digits and distinguishes an explicit null from an omitted key. It compares numeric marks by value and ignores case and whitespace differences in ordinary text. Totals include reviewed subject and grand totals, including explicit blanks. Counts below show correct over reviewed.
+Exact-record scoring requires every reviewed field to match and every reviewed subject row to have a one-to-one match, with no extra rows. The scorer preserves identifier digits and distinguishes an explicit null from an omitted key. It compares numeric marks by value and ignores case and whitespace differences in ordinary text. A single enclosing Markdown JSON fence is counted separately and stripped before parsing. Totals include reviewed subject and grand totals, including explicit blanks. Counts below show correct over reviewed.
 
 | Split | Output | Exact records | Identity | Subject codes | Component marks | Totals |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -81,3 +81,16 @@ printf '%s  %s\n' \
 ```
 
 The probe measures one optimizer step on the longest training example. For a full run after a passing probe, replace `--probe` with `--epochs 3 --output training/data/gemma-adapters`. Evaluate the saved epoch adapters on `reviewed_validation.jsonl` using `training.score_marksheets infer --backend transformers --model "$GEMMA_MODEL" --adapter <local adapter directory>` and the same `score` subcommand as the baseline. Run the matched native base through the same command with the adapter argument omitted. Choose the epoch with the highest raw exact-record count on validation, breaking ties by the number of correct reviewed fields and then by the earlier epoch. Freeze the selected adapter, model revision, preprocessing, prompt, and scoring code before scoring the development-test split. The GGUF baseline uses a different checkpoint and decoding runtime.
+
+## Adapter selection on validation
+
+All four runs generated and parsed 2/2 responses. Each response enclosed the JSON in a Markdown fence. Scores use raw JSON field values.
+
+| Native checkpoint | Exact records | All reviewed fields | Identity | Subject codes | Component marks | Totals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Base | 0/2 | 65/113 | 6/12 | 4/11 | 20/33 | 3/13 |
+| Epoch 1 | 0/2 | 63/113 | 4/12 | 4/11 | 20/33 | 3/13 |
+| Epoch 2 | 0/2 | 64/113 | 6/12 | 4/11 | 16/33 | 6/13 |
+| Epoch 3 | 0/2 | 73/113 | 6/12 | 10/11 | 23/33 | 3/13 |
+
+Epoch 3 won the reviewed-field tiebreaker and was frozen before the native development-test run. The local freeze record in `results/finetuning/native-frozen.private.json` pins the adapter and code hashes, model revision, and generation settings. The selected local adapter is `training/data/gemma-adapters/epoch-3/`.
