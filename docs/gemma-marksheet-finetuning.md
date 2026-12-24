@@ -116,7 +116,7 @@ The adapter improved subject codes and component marks on validation. Both model
 
 ## Reproduce the matched native comparison
 
-With the checkpoint and Python environment from the setup above, start by running validation for the base and each saved epoch. After selection, run the base and selected adapter on the development-test and training manifests. These commands use fresh output filenames and keep generations local.
+With the checkpoint and Python environment from the setup above, start by running validation for the base and each saved epoch. After selection, run the base and selected adapter on the development-test and training manifests. These commands reproduce the original free-decoding experiment and use fresh output filenames.
 
 ```bash
 umask 077
@@ -126,7 +126,7 @@ eval_native() {
   shift 2
   local labels="training/data/reviewed_${split}.jsonl"
   local output="results/finetuning/native-rerun-${run}-${split}.raw.private.jsonl"
-  "$FT_PY" -m training.score_marksheets infer --backend transformers \
+  "$FT_PY" -m training.score_marksheets infer --backend transformers --unconstrained-json \
     --model "$GEMMA_MODEL" --labels "$labels" --predictions "$output" "$@"
   "$FT_PY" -m training.score_marksheets score \
     --labels "$labels" --predictions "$output"

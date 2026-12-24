@@ -257,7 +257,7 @@ def _gguf_generator(port):
     return generate
 
 
-def _transformers_generator(adapter, model_id=None, revision=None):
+def _transformers_generator(adapter, model_id=None, revision=None, constrained_json=True):
     import torch
 
     from training.finetune_marksheets import MODEL_ID, MODEL_REVISION, load_adapter, load_base
@@ -266,6 +266,17 @@ def _transformers_generator(adapter, model_id=None, revision=None):
     if adapter is not None:
         model = load_adapter(model, adapter)
     model.eval()
+    compiled_grammar = None
+    if constrained_json:
+        import xgrammar
+        from xgrammar.contrib.hf import LogitsProcessor
+
+        tokenizer_info = xgrammar.TokenizerInfo.from_huggingface(
+            processor.tokenizer,
+            vocab_size=model.config.get_text_config().vocab_size,
+            stop_token_ids=model.generation_config.eos_token_id,
+        )
+        compiled_grammar = xgrammar.GrammarCompiler(tokenizer_info).compile_json_schema(MARKSHEET_SCHEMA)
 
     def generate(image):
         inputs = processor.apply_chat_template(
@@ -276,8 +287,14 @@ def _transformers_generator(adapter, model_id=None, revision=None):
             return_dict=True,
             return_tensors="pt",
         ).to(device="cuda", dtype=torch.bfloat16)
+        generation_options = {}
+        if compiled_grammar is not None:
+            # A fresh matcher is required for each independent image.
+            generation_options["logits_processor"] = [LogitsProcessor(compiled_grammar)]
         with torch.inference_mode():
-            generated = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
+            generated = model.generate(
+                **inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False, **generation_options
+            )
         new_tokens = generated[0, inputs.input_ids.shape[-1]:]
         return {
             "raw_text": processor.decode(new_tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False),
@@ -292,6 +309,8 @@ def _infer(args, labels):
 
     if args.backend == "gguf" and any((args.adapter, args.model, args.revision)):
         raise ValueError("Choose the GGUF model when starting llama-server")
+    if args.backend == "gguf" and args.unconstrained_json:
+        raise ValueError("The GGUF backend always uses schema-constrained decoding")
     if args.adapter is not None and not args.adapter.is_dir():
         raise ValueError("The adapter must be a local directory")
     destination = args.predictions.resolve()
@@ -304,7 +323,9 @@ def _infer(args, labels):
         if args.backend == "gguf":
             generate = _gguf_generator(args.port)
         else:
-            generate = _transformers_generator(args.adapter, args.model, args.revision)
+            generate = _transformers_generator(
+                args.adapter, args.model, args.revision, constrained_json=not args.unconstrained_json
+            )
         with destination.open("x", encoding="utf-8") as stream:
             for index, (row_id, label) in enumerate(labels.items(), 1):
                 try:
@@ -332,6 +353,7 @@ def main():
     infer.add_argument("--adapter", type=Path)
     infer.add_argument("--model", help="Local Gemma checkpoint directory or cached HF identifier.")
     infer.add_argument("--revision", help="Gemma checkpoint revision, if using a cached HF identifier.")
+    infer.add_argument("--unconstrained-json", action="store_true", help="Reproduce the earlier native free-decoding baseline.")
     score.add_argument("--scope", choices=("reviewed_record", "printed_subject_totals_only"))
     score.add_argument("--filter-predictions", action="store_true", help="Use a subset of a larger prediction file.")
     args = parser.parse_args()
