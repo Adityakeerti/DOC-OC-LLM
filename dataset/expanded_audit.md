@@ -21,6 +21,8 @@ Five unreviewed hashes are linked to existing evaluation groups and remain exclu
 
 The review queue requests local manual comparison of the representative image against the draft transcription, verification of student identity and other versions, a reviewed-field scope, and assignment to a single student-level split before promotion. Candidate inference input is separate and contains no expected labels; any generated drafts require human review. Review is still required to expand the number of unique labeled students and documents.
 
+The local GGUF VLM generated parseable draft JSON for all 18 representatives. The private drafts are stored in `results/finetuning/expanded-candidate-drafts.raw.private.jsonl`, linked to the queue by candidate ID. They remain unverified, with no supervised labels added from those predictions.
+
 ## Reproduction
 
 Run from the checkout root with the existing Pillow and PyMuPDF environment.
