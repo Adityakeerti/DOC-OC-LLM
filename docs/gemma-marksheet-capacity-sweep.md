@@ -51,3 +51,16 @@ GEMMA_MODEL="$HOME/.cache/huggingface/hub/models--google--gemma-4-E2B-it/snapsho
 ```
 
 To resume an interrupted sweep, rerun the identical command with `--resume`. A fresh sweep requires a fresh ignored output directory. The controller writes separate private probe and training logs, validation predictions and score reports, and sweep state. Adapter weights and the approved reference manifests stay within the ignored local directories.
+
+## Measured attention-only configurations
+
+The fresh constrained base validation generated two parseable records, with 0/2 exact records, 66/113 reviewed fields (58.4%), and 3/11 printed numeric subject totals. All four attention-only ranks completed their memory probes and four training epochs without an out-of-memory error. Training duration is the sum of training subprocess wall times, including base loading and checkpoint writing. It excludes probes and validation generation.
+
+| Rank | Parameters | Probe reserved (MiB) | Training peak allocated / reserved (MiB) | Minimum free (MiB) | Training seconds | Best epoch | Exact | Fields | Printed numeric subject totals |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 1,339,392 | 2,740 | 2,546.1 / 3,252 | 2,395.7 | 119.7 | 4 | 0/2 | 76/113 | 6/11 |
+| 16 | 2,678,784 | 2,762 | 2,566.6 / 3,272 | 2,375.7 | 119.8 | 2 | 0/2 | 76/113 | 6/11 |
+| 32 | 5,357,568 | 2,806 | 2,607.6 / 3,314 | 2,333.7 | 119.5 | 2 | 0/2 | 72/113 | 6/11 |
+| 64 | 10,715,136 | 2,902 | 2,689.5 / 3,408 | 2,239.7 | 120.2 | 2 | 0/2 | 72/113 | 5/11 |
+
+Rank 8 leads this family under the fixed tie-breaking rule. The rank-16, rank-32 and rank-64 configurations triggered the patience rule at epoch four, which was also their planned final epoch.
