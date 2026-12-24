@@ -1,10 +1,12 @@
 """Inventory local development scans and prepare the reviewed Gemma splits."""
 import argparse
 from collections import Counter, defaultdict
+from contextlib import redirect_stdout
 from hashlib import sha256
 from itertools import combinations
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unicodedata
 
@@ -189,7 +191,8 @@ def main():
     args = parser.parse_args()
     by_digest = inventory()
     records = [json.loads(line) for line in HANDOFF.read_text(encoding="utf-8").splitlines()]
-    similar, unreadable = suggest_links(by_digest)
+    with redirect_stdout(sys.stderr):
+        similar, unreadable = suggest_links(by_digest)
     renders = known_renders(by_digest)
     links = {tuple(sorted(link)) for link in similar} | renders
     splits, reviewed = assign_records(records, by_digest, links)
