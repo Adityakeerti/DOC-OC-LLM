@@ -21,6 +21,7 @@ NUMERIC = {
 IDENTIFIER = {"code", "roll_no", "unique_id", "dob"}
 COMPONENTS = {"theory", "practical", "internal_assessment"}
 TOTALS = {"total", "total_obtained"}
+JSON_FENCE = re.compile(r"\s*```(?:json)?[ \t]*\r?\n(.*?)\r?\n[ \t]*```\s*", re.I | re.S)
 
 
 def read_jsonl(path):
@@ -54,6 +55,9 @@ def _invalid_constant(_value):
 def parse_raw(text):
     if not isinstance(text, str):
         return None
+    fence = JSON_FENCE.fullmatch(text)
+    if fence:
+        text = fence.group(1)
     try:
         value = json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_invalid_constant)
     except ValueError:
@@ -198,11 +202,13 @@ def score_predictions(labels, predictions):
         raise ValueError("Predictions contain IDs outside the supplied label file")
     raw = {}
     validated = {}
-    validation_errors = 0
+    validation_errors = fenced_json_objects = 0
     for row_id, prediction in predictions.items():
-        parsed = parse_raw(prediction.get("raw_text"))
+        text = prediction.get("raw_text")
+        parsed = parse_raw(text)
         raw[row_id] = parsed
         if parsed is not None:
+            fenced_json_objects += int(JSON_FENCE.fullmatch(text) is not None)
             try:
                 result, _ = validate(parsed)
                 validated[row_id] = result.model_dump()
@@ -212,6 +218,7 @@ def score_predictions(labels, predictions):
         "records": len(labels),
         "predictions_present": len(predictions),
         "generation_successes": sum(isinstance(row.get("raw_text"), str) for row in predictions.values()),
+        "fenced_json_objects": fenced_json_objects,
         "validation_errors": validation_errors,
         "raw": _score_view(labels, raw),
         "validated": _score_view(labels, validated),
