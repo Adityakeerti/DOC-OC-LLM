@@ -26,6 +26,9 @@ CUDA_MODULES = (
 TRAINABLE = re.compile(
     r"model\.language_model\.layers\.\d+\.self_attn\.(q_proj|v_proj)"
 )
+BROAD_TRAINABLE = re.compile(
+    r"model\.language_model\.layers\.\d+\.(?:self_attn\.(?:q_proj|k_proj|v_proj|o_proj)|mlp\.(?:gate_proj|up_proj|down_proj))"
+)
 
 
 def load_split(path, split):
@@ -198,7 +201,7 @@ def tokenize_completion(processor, messages, expected, schema):
     return batch, labels, width
 
 
-def add_adapter(model, rank):
+def add_adapter(model, rank, target="attention"):
     from peft import LoraConfig, get_peft_model
 
     # Keep frozen weights in BF16 or NF4. The generic k-bit helper upcasts
@@ -206,11 +209,14 @@ def add_adapter(model, rank):
     model.activation_checkpointing_enable(
         activation_checkpointing_kwargs={"use_reentrant": False}
     )
+    target_pattern = {"attention": TRAINABLE, "broad": BROAD_TRAINABLE}[target]
     target_modules = [
-        name for name, _ in model.named_modules() if TRAINABLE.fullmatch(name)
+        name for name, _ in model.named_modules() if target_pattern.fullmatch(name)
     ]
     if not target_modules:
         raise ValueError("Gemma language-side attention projections were not found")
+    if target == "broad" and not any(".mlp." in name for name in target_modules):
+        raise ValueError("Gemma language-side MLP projections were not found")
     adapter = get_peft_model(
         model,
         LoraConfig(
@@ -219,7 +225,7 @@ def add_adapter(model, rank):
     )
     trainable = [name for name, parameter in adapter.named_parameters() if parameter.requires_grad]
     if not trainable or any(
-        not TRAINABLE.fullmatch(name.removeprefix("base_model.model.").split(".lora_")[0])
+        not target_pattern.fullmatch(name.removeprefix("base_model.model.").split(".lora_")[0])
         or ".lora_" not in name
         for name in trainable
     ):
