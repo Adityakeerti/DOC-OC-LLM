@@ -94,3 +94,50 @@ All four runs generated and parsed 2/2 responses. Each response enclosed the JSO
 | Epoch 3 | 0/2 | 73/113 | 6/12 | 10/11 | 23/33 | 3/13 |
 
 Epoch 3 won the reviewed-field tiebreaker and was frozen before the native development-test run. The local freeze record in `results/finetuning/native-frozen.private.json` pins the adapter and code hashes, model revision, and generation settings. The selected local adapter is `training/data/gemma-adapters/epoch-3/`.
+
+## Matched native evaluation
+
+The base and selected adapter used the same checkpoint, NF4 runtime, preprocessing, prompt, schema, greedy decoding, and scorer. The native decoder generated freely with a 2,048-token cap. Both models completed generation on 2/2 development-test sheets. All four responses closed the `subjects` array with a `}` where JSON requires a `]`. Both models therefore produced 0/2 parseable records and missed all 12 reviewed subject rows. The existing validator received no parseable development-test records.
+
+| Split | Native model | Output | Parsed | Exact records | Identity | Subject codes | Component marks | Totals | Rows missing / extra |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Train | Base | Raw | 3/6 | 0/6 | 6/38 | 2/22 | 12/77 | 7/39 | 21 / 2 |
+| Train | Base | Validated | 3/6 | 0/6 | 5/38 | 0/22 | 8/77 | 6/39 | 23 / 3 |
+| Train | Epoch 3 | Raw | 4/6 | 0/6 | 10/38 | 0/22 | 25/77 | 9/39 | 17 / 10 |
+| Train | Epoch 3 | Validated | 4/6 | 0/6 | 11/38 | 0/22 | 15/77 | 10/39 | 16 / 4 |
+| Validation | Base | Raw | 2/2 | 0/2 | 6/12 | 4/11 | 20/33 | 3/13 | 0 / 0 |
+| Validation | Base | Validated | 2/2 | 0/2 | 6/12 | 0/11 | 16/33 | 3/13 | 0 / 0 |
+| Validation | Epoch 3 | Raw | 2/2 | 0/2 | 6/12 | 10/11 | 23/33 | 3/13 | 0 / 0 |
+| Validation | Epoch 3 | Validated | 2/2 | 0/2 | 6/12 | 0/11 | 17/33 | 3/13 | 0 / 0 |
+| Development test | Base | Raw and validated | 0/2 | 0/2 | 0/12 | 0/12 | 0/24 | 0/14 | 12 / 0 |
+| Development test | Epoch 3 | Raw and validated | 0/2 | 0/2 | 0/12 | 0/12 | 0/24 | 0/14 | 12 / 0 |
+
+The adapter improved subject codes and component marks on validation. Both models missed 6/12 identity fields and 10/13 totals there. The validator removed all validation subject codes. Neither model matched a full reviewed record in any native split.
+
+## Reproduce the matched native comparison
+
+With the checkpoint and Python environment from the setup above, start by running validation for the base and each saved epoch. After selection, run the base and selected adapter on the development-test and training manifests. These commands use fresh output filenames and keep generations local.
+
+```bash
+umask 077
+export HF_HUB_OFFLINE=1
+eval_native() {
+  local split=$1 run=$2
+  shift 2
+  local labels="training/data/reviewed_${split}.jsonl"
+  local output="results/finetuning/native-rerun-${run}-${split}.raw.private.jsonl"
+  "$FT_PY" -m training.score_marksheets infer --backend transformers \
+    --model "$GEMMA_MODEL" --labels "$labels" --predictions "$output" "$@"
+  "$FT_PY" -m training.score_marksheets score \
+    --labels "$labels" --predictions "$output"
+}
+eval_native validation base
+for epoch in 1 2 3; do
+  eval_native validation "epoch-$epoch" \
+    --adapter "training/data/gemma-adapters/epoch-$epoch"
+done
+for split in development_test train; do
+  eval_native "$split" base
+  eval_native "$split" selected --adapter training/data/gemma-adapters/epoch-3
+done
+```
