@@ -55,7 +55,7 @@ done
 
 The training entry point uses the same Gemma prompt, schema, and image preprocessing as the evaluation runner. The native runtime uses NF4 weights with BF16 compute, keeps Gemma's frozen per-layer token embedding on CPU, and sends only the selected embeddings to CUDA. It freezes the vision encoder and updates rank-4 LoRA weights on language attention query and value projections. Loss covers the reviewed JSON completion. Prompt tokens and values outside a record's reviewed scope are masked. The five totals-only sheets are outside training and checkpoint selection.
 
-A shape-only CUDA preflight used a zero-filled checkpoint with the native tensor shapes. It completed one optimizer step on the longest training example (1,534 tokens), with 669,696 trainable parameters. PyTorch peaked at 2,527.7 MiB allocated and 2,734 MiB reserved. The preflight also verified that a saved adapter could be reloaded for generation. These measurements verify the execution path and approximate memory use. Accuracy requires the pretrained checkpoint.
+The checksum-verified pretrained checkpoint completed one optimizer step on the longest training example (1,534 tokens). The RTX 4050 reported 6,141 MiB total and CUDA exposed 5,821.8 MiB to PyTorch. With 669,696 trainable parameters, PyTorch peaked at 2,527.7 MiB allocated and 2,734 MiB reserved, with 2,915.7 MiB free after the step. The completion loss was 0.8076. An earlier shape-only test with zero-filled weights verified the same memory path and adapter save and reload.
 
 From the repo root on Linux with a CUDA 13.2-capable driver, install the pinned Python 3.12 environment and fetch the public checkpoint. Only the model download uses the network.
 
