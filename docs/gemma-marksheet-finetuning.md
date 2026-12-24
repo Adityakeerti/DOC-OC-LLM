@@ -167,6 +167,17 @@ Both models generated and parsed all ten broader reviewed records. Every constra
 
 Raw development-test field accuracy declined by 5.5 percentage points after fine-tuning. The selected adapter read one additional subject code correctly and made more errors in component marks and totals. Printed numeric subject totals were 3/12 for the base and 2/12 for the adapter. Extra rows and incorrect identity fields also prevented exact-record matches. The legacy validator removed subject codes, altered marks and decreased overall field accuracy for both models on this split.
 
+The five totals-only regression sheets also produced schema-valid JSON for both models. Only the 28 reviewed printed totals are scored in this partition.
+
+| Model | Output | Printed subject totals | Missing reviewed rows | Unmatched predicted rows |
+| --- | --- | ---: | ---: | ---: |
+| Base | Raw | 8/28 (28.6%) | 0 | 2 |
+| Base | Validated | 9/28 (32.1%) | 2 | 1 |
+| Epoch 3 | Raw | 12/28 (42.9%) | 0 | 4 |
+| Epoch 3 | Validated | 10/28 (35.7%) | 2 | 5 |
+
+All 30 predictions were verified against the shared schema and all eight aggregate score reports were recomputed from the private raw outputs. All 18 marksheet tests passed using the pinned fine-tuning environment.
+
 To reproduce, install the updated `training/requirements-finetuning.txt`, then execute the native setup above and use fresh output files. The default native inference command enables the JSON constraint.
 
 ```bash
