@@ -141,3 +141,49 @@ for split in development_test train; do
   eval_native "$split" selected --adapter training/data/gemma-adapters/epoch-3
 done
 ```
+
+## Schema-constrained native evaluation
+
+The native Transformers decoder now uses XGrammar 0.2.9 to constrain sampled tokens to the existing marksheet JSON schema. Base and epoch 3 share the same constraint. The checkpoint, adapter, image preprocessing, prompt, token budget, greedy decoding parameters and scoring logic are unchanged from the original native comparison. Each image starts a fresh grammar matcher. The previous free-decoding results remain reproducible with `--unconstrained-json`. See the [XGrammar Transformers integration guide](https://xgrammar.mlc.ai/docs/latest/start/quick_start.html).
+
+This is a new development evaluation with the previously selected epoch 3. The two development-test scans had already been used, so final independent holdout accuracy is still unmeasured.
+
+Both models generated and parsed all ten broader reviewed records. Every constrained response on these records matched the JSON schema. Field accuracy sums correct individual reviewed fields across the split, counting each field once. Aggregate groups and diagnostic breakdowns are excluded from this denominator.
+
+| Split | Model | Output | All reviewed fields | Exact records | Identity | Subject codes | Component marks | Totals | Rows missing / extra |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Train | Base | Raw | 163/307 (53.1%) | 0/6 | 15/38 | 6/22 | 42/77 | 13/39 | 6 / 17 |
+| Train | Base | Validated | 150/307 (48.9%) | 0/6 | 14/38 | 0/22 | 33/77 | 15/39 | 5 / 8 |
+| Train | Epoch 3 | Raw | 185/307 (60.3%) | 0/6 | 16/38 | 6/22 | 51/77 | 18/39 | 4 / 10 |
+| Train | Epoch 3 | Validated | 154/307 (50.2%) | 0/6 | 16/38 | 0/22 | 34/77 | 18/39 | 4 / 6 |
+| Validation | Base | Raw | 66/113 (58.4%) | 0/2 | 6/12 | 4/11 | 20/33 | 3/13 | 0 / 0 |
+| Validation | Base | Validated | 58/113 (51.3%) | 0/2 | 6/12 | 0/11 | 16/33 | 3/13 | 0 / 0 |
+| Validation | Epoch 3 | Raw | 68/113 (60.2%) | 0/2 | 7/12 | 10/11 | 22/33 | 0/13 | 0 / 0 |
+| Validation | Epoch 3 | Validated | 48/113 (42.5%) | 0/2 | 7/12 | 0/11 | 13/33 | 3/13 | 2 / 2 |
+| Development test | Base | Raw | 70/109 (64.2%) | 0/2 | 6/12 | 6/12 | 10/24 | 5/14 | 0 / 4 |
+| Development test | Base | Validated | 58/109 (53.2%) | 0/2 | 6/12 | 0/12 | 10/24 | 5/14 | 0 / 0 |
+| Development test | Epoch 3 | Raw | 64/109 (58.7%) | 0/2 | 6/12 | 7/12 | 8/24 | 4/14 | 0 / 3 |
+| Development test | Epoch 3 | Validated | 51/109 (46.8%) | 0/2 | 6/12 | 0/12 | 8/24 | 2/14 | 0 / 0 |
+
+Raw development-test field accuracy declined by 5.5 percentage points after fine-tuning. The selected adapter read one additional subject code correctly and made more errors in component marks and totals. Printed numeric subject totals were 3/12 for the base and 2/12 for the adapter. Extra rows and incorrect identity fields also prevented exact-record matches. The legacy validator removed subject codes, altered marks and decreased overall field accuracy for both models on this split.
+
+To reproduce, install the updated `training/requirements-finetuning.txt`, then execute the native setup above and use fresh output files. The default native inference command enables the JSON constraint.
+
+```bash
+umask 077
+export HF_HUB_OFFLINE=1
+for split in development_test validation train totals_regression; do
+  for run in base selected; do
+    adapter=()
+    if [[ "$run" == selected ]]; then
+      adapter=(--adapter training/data/gemma-adapters/epoch-3)
+    fi
+    labels="training/data/reviewed_${split}.jsonl"
+    output="results/finetuning/constrained-rerun-${run}-${split}.raw.private.jsonl"
+    "$FT_PY" -m training.score_marksheets infer --backend transformers \
+      --model "$GEMMA_MODEL" --labels "$labels" --predictions "$output" "${adapter[@]}"
+    "$FT_PY" -m training.score_marksheets score \
+      --labels "$labels" --predictions "$output"
+  done
+done
+```
