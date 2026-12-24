@@ -98,6 +98,16 @@ class MarksheetScoringTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside"):
             score_predictions({}, {"x": prediction({})})
 
+    def test_fenced_object_is_decoded_without_changing_values(self):
+        labels = {"x": label({"subjects": [{"name": "Maths", "code": "001", "total": None}]})}
+        raw_text = '```json\n{"subjects":[{"name":"Maths","code":"001","total":null}]}\n```'
+        report = score_predictions(labels, {"x": {"raw_text": raw_text}})
+        self.assertEqual(report["fenced_json_objects"], 1)
+        self.assertEqual(report["raw"]["exact_record"], {"correct": 1, "reviewed": 1})
+        self.assertIsNone(parse_raw("Here are the results:\n" + raw_text))
+        self.assertIsNone(parse_raw(raw_text + "\n" + raw_text))
+        self.assertIsNone(parse_raw('```json\n{"total":90,"total":91}\n```'))
+
 
 if __name__ == "__main__":
     unittest.main()
