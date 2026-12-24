@@ -57,6 +57,8 @@ The training entry point uses the same Gemma prompt, schema, and image preproces
 
 The checksum-verified pretrained checkpoint completed one optimizer step on the longest training example (1,534 tokens). The RTX 4050 reported 6,141 MiB total and CUDA exposed 5,821.8 MiB to PyTorch. With 669,696 trainable parameters, PyTorch peaked at 2,527.7 MiB allocated and 2,734 MiB reserved, with 2,915.7 MiB free after the step. The completion loss was 0.8076. An earlier shape-only test with zero-filled weights verified the same memory path and adapter save and reload.
 
+The subsequent training run completed 18 optimizer steps over three epochs on the six approved sheets with rank 4, learning rate 0.0002, and seed 4050. Mean per-example completion losses by epoch were 0.7671, 0.6441, and 0.4812. Peak training memory was 2,531.8 MiB allocated and 3,028 MiB reserved. Each epoch saved a local adapter under `training/data/gemma-adapters/`.
+
 From the repo root on Linux with a CUDA 13.2-capable driver, install the pinned Python 3.12 environment and fetch the public checkpoint. Only the model download uses the network.
 
 ```bash
