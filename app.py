@@ -53,16 +53,19 @@ with gr.Blocks(title="DOC-OC v2 Universal Marksheet Engine") as demo:
                         file_types=["image", ".pdf"],
                     )
                     btn = gr.Button("⚡ Run Spatial VLM Extraction", variant="primary", size="lg")
-                    gr.Examples(
-                        examples=[
-                            ["dataset/cbse_border_1.png"],
-                            ["dataset/icse_green.png"],
-                            ["dataset/up_board_10th.png"],
-                            ["dataset/haryana_10th.png"],
-                        ],
-                        inputs=file_in,
-                        label="Quick Test Samples",
-                    )
+                    _example_paths = [
+                        "dataset/cbse_border_1.png",
+                        "dataset/icse_green.png",
+                        "dataset/up_board_10th.png",
+                        "dataset/haryana_10th.png",
+                    ]
+                    _available_examples = [[p] for p in _example_paths if os.path.exists(p)]
+                    if _available_examples:
+                        gr.Examples(
+                            examples=_available_examples,
+                            inputs=file_in,
+                            label="Quick Test Samples",
+                        )
                 with gr.Column(scale=1):
                     json_out = gr.JSON(label="Extracted Structured Data (GBNF Constrained & Verified)")
 

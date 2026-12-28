@@ -170,8 +170,8 @@ async def submit_marksheets(payload: dict):
 
 @app.get("/samples")
 async def list_samples():
-    """List preloaded multi-board sample documents."""
-    return [
+    """List preloaded multi-board sample documents (if present locally)."""
+    samples = [
         {"name": "CBSE 10th Standard", "board": "CBSE", "file": "cbse_border_1.png", "url": "/dataset/cbse_border_1.png"},
         {"name": "CBSE 12th Senior Secondary", "board": "CBSE", "file": "12_3.jpg", "url": "/dataset/12_3.jpg"},
         {"name": "ICSE 10th Certificate", "board": "ICSE", "file": "icse_green.png", "url": "/dataset/icse_green.png"},
@@ -181,6 +181,7 @@ async def list_samples():
         {"name": "BSEH Haryana 12th", "board": "BSEH", "file": "haryana_12th.png", "url": "/dataset/haryana_12th.png"},
         {"name": "UBSE Uttarakhand 10th", "board": "UBSE", "file": "state_sample_ms7.jpg", "url": "/dataset/state_sample_ms7.jpg"},
     ]
+    return [s for s in samples if (dataset_dir / s["file"]).exists()]
 
 
 @app.get("/")

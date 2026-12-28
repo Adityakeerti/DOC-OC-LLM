@@ -42,7 +42,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy source files
 COPY api/ ./api/
 COPY pipeline/ ./pipeline/
-COPY dataset/ ./dataset/
 COPY app.py entrypoint.sh ./
 RUN chmod +x entrypoint.sh
 
